@@ -1163,7 +1163,7 @@ void setup()
 	Calendar::Google::begin();
 	/**
 	 * Sensore ambientale via I2C, scelto in Indoor.h: BME680 (Bosch BSEC2 in
-	 * ULP, sample ogni 5 min) oppure BME280 (forced mode, letto a ogni ciclo).
+	 * ULP, sample ogni 5 min), BME280 o BMP280 (forced mode, letti a ogni ciclo).
 	 * Col BME680 lo stato del calibratore, se presente in NonVolatileStorage,
 	 * viene ripristinato qui dentro.
 	 */
@@ -1199,7 +1199,8 @@ void setup()
 	hooks.pollSensor = Indoor::poll;
 #ifdef INDOOR_SENSOR_BME680
 	// BSEC ha una scadenza propria, che diventa l'orologio del ciclo. Il
-	// BME280 non ne ha: senza questo hook il ciclo è interno e la notte libera.
+	// BME280 e il BMP280 non ne hanno: senza questo hook il ciclo è interno e
+	// la notte libera.
 	hooks.msUntilSensorPoll = Indoor::msUntilNextPoll;
 #endif
 	hooks.drawFrame = Weather::render;

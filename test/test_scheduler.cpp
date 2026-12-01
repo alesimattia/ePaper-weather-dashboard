@@ -967,7 +967,7 @@ int main()
     ok(g_runA == 2 && g_frame == 2, "  secondo ciclo interno");
   }
 
-  // ---- sensore senza scadenza propria (BME280): ciclo interno, notte libera -
+  // ---- sensore senza scadenza propria (BME280, BMP280): ciclo interno, notte libera -
   {
     static Scheduler::Task tab[1];
     tab[0] = taskPeriodico("a", &Timings::Valori::routeMin, runA);
@@ -975,7 +975,7 @@ int main()
     g_msFinto = 60000000;
     boot(tab, 1);
     Scheduler::Hooks h = hooksFinti();
-    h.msUntilSensorPoll = nullptr;             // come il .ino col BME280
+    h.msUntilSensorPoll = nullptr;             // come il .ino col BME280 o il BMP280
     Scheduler::begin(tab, 1, h);
     Scheduler::runRound(Scheduler::RadioMode::MANAGED_BY_SCHEDULER);
     ok(g_poll == 1 && g_eventi[0] == 'S' && g_frame == 1,

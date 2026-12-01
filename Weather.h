@@ -916,9 +916,10 @@ namespace Weather
 
     /**
      * Disegna il contenuto del riquadro Interno con i dati del sensore:
-     * temperatura, umidità e pressione nelle prime tre righe con entrambi i
-     * sensori, e col BME680 la qualità dell'aria con il pedice di accuratezza
-     * in quarta. Tutto in nero perchè i valori cambiano a ogni ciclo e un testo
+     * temperatura, umidità e pressione nelle prime tre righe, e col BME680 la
+     * qualità dell'aria con il pedice di accuratezza in quarta. Col BMP280,
+     * che non misura l'umidità, la sua riga non c'è e la pressione sale in
+     * seconda. Tutto in nero perchè i valori cambiano a ogni ciclo e un testo
      * rosso impedirebbe il refresh parziale.
      * Temperatura e umidità in FONT_LARGE, pressione in FONT_BODY perchè
      * secondaria, l'IAQ in FONT_BODY perchè "Mediocre 500" in FONT_LARGE non
@@ -950,26 +951,32 @@ namespace Weather
         Graphics::drawLeftAligned("--", textX, Layout::INDOOR_ROW1_BASELINE, GxEPD_BLACK);
       }
 
+      int16_t endX;
+#ifdef INDOOR_SENSOR_BMP280
+      const int16_t pressureBaseline = Layout::INDOOR_ROW2_BASELINE;
+#else
       // Umidità, con il "%" in FONT_SMALL accanto al valore.
       if (s.valid) snprintf(buf, sizeof(buf), "%u", (unsigned)s.humidity);
       else         strcpy(buf, "--");
-      int16_t endX = drawIndoorRow(INDOOR_ICON_HUMIDITY, buf, iconX, Layout::INDOOR_ROW2_BASELINE, GxEPD_BLACK);
+      endX = drawIndoorRow(INDOOR_ICON_HUMIDITY, buf, iconX, Layout::INDOOR_ROW2_BASELINE, GxEPD_BLACK);
       if (s.valid)
       {
         display.setFont(Layout::FONT_SMALL);
         Graphics::drawLeftAligned("%", endX + Layout::INDOOR_UNIT_GAP, Layout::INDOOR_ROW2_BASELINE, GxEPD_BLACK);
       }
+      const int16_t pressureBaseline = Layout::INDOOR_ROW3_BASELINE;
+#endif
 
       // Pressione in FONT_BODY, secondaria rispetto a temperatura e umidità,
       // con "mBar" in FONT_SMALL accanto al valore.
       display.setFont(Layout::FONT_BODY);
       if (s.valid) snprintf(buf, sizeof(buf), "%u", (unsigned)Indoor::shownPressure(s.pressure));
       else         strcpy(buf, "--");
-      endX = drawIndoorRow(INDOOR_ICON_PRESSURE, buf, iconX, Layout::INDOOR_ROW3_BASELINE, GxEPD_BLACK);
+      endX = drawIndoorRow(INDOOR_ICON_PRESSURE, buf, iconX, pressureBaseline, GxEPD_BLACK);
       if (s.valid)
       {
         display.setFont(Layout::FONT_SMALL);
-        Graphics::drawLeftAligned("mBar", endX + Layout::INDOOR_UNIT_GAP, Layout::INDOOR_ROW3_BASELINE, GxEPD_BLACK);
+        Graphics::drawLeftAligned("mBar", endX + Layout::INDOOR_UNIT_GAP, pressureBaseline, GxEPD_BLACK);
       }
 
 #ifdef INDOOR_SENSOR_BME680

@@ -42,8 +42,8 @@ Lo sketch principale compone uno schermo completo con:
   distanza, calcolati dal servizio [`routefinder/`](routefinder/) con le API Google.
   Vedi [Routefinder](#routefinder-routefinderh);
 - **banner meteo** in basso, 3 riquadri in stile "fieldset" (titolo sul
-  bordo): **Interno** (T/RH/pressione, più l'IAQ col BME680; sensore BME680
-  o BME280 scelto in `Indoor.h`), **Meteo** (meteo corrente
+  bordo): **Interno** (T/RH/pressione, più l'IAQ col BME680 e senza RH col
+  BMP280; sensore BME680, BME280 o BMP280 scelto in `Indoor.h`), **Meteo** (meteo corrente
   OWM + colonna sole con alba/tramonto, barra temp-range e mini-grafico
   della temperatura percepita), **Previsioni** (3 previsioni OWM). Ogni blocco
   meteo ha un'icona Material scelta dal codice condizione di OpenWeather, vedi
@@ -160,7 +160,7 @@ sugli stessi due pin, purchè abbiano indirizzi diversi.
 
 | Bus | Tipo | Oggetto Arduino | SDA | SCL | Velocità | Stato su questa board |
 |---|---|---|---|---|---|---|
-| I2C0 | hardware | `Wire` | 21 di default, modificabile | 22 di default, modificabile | 100 kHz standard, 400 kHz fast | **in uso** per il sensore Indoor (BME680 o BME280) su 21 e 16, cablaggio consigliato |
+| I2C0 | hardware | `Wire` | 21 di default, modificabile | 22 di default, modificabile | 100 kHz standard, 400 kHz fast | **in uso** per il sensore Indoor (BME680, BME280 o BMP280) su 21 e 16, cablaggio consigliato |
 | I2C1 | hardware | `Wire1` | da scegliere, nessun default | da scegliere, nessun default | come I2C0 | **libero** |
 | I2C software | software | librerie dedicate | qualunque I/O | qualunque I/O | lenta | non serve |
 
@@ -340,7 +340,7 @@ alla chiave OWM). Il modello è [`Env_template.h`](Env_template.h). Le costanti 
 dominio non-sensibili stanno nei moduli consumer: `CLOCK_POSIX_TZ`
 (Europe/Rome con DST automatico) in `Clock.h`, `CAL_MSGRAPH_TENANT_ID` in
 `Calendar.h` e la configurazione hardware del sensore (il define
-`INDOOR_SENSOR_BME680` / `INDOOR_SENSOR_BME280`, `INDOOR_I2C_ADDR`,
+`INDOOR_SENSOR_BME680` / `INDOOR_SENSOR_BME280` / `INDOOR_SENSOR_BMP280`, `INDOOR_I2C_ADDR`,
 `INDOOR_SDA_PIN`, `INDOOR_SCL_PIN`) in [`Indoor.h`](Indoor.h).
 
 ```cpp
@@ -486,7 +486,7 @@ I metodi che producono dati per il pannello sono i "produttori", cioè i task de
 
 | Sorgente | Adattatore nel .ino | Metodo che produce il dato | Cosa arriva sul display |
 |---|---|---|---|
-| Sensore BME680 (BSEC) o BME280 | nessuno: [Indoor::poll()](Indoor.h) è direttamente l'hook `pollSensor` dello scheduler | [Indoor::poll()](Indoor.h) | `Indoor::Sample` (temperatura, umidità, pressione, più l'IAQ col BME680), mostrato nel riquadro indoor |
+| Sensore BME680 (BSEC), BME280 o BMP280 | nessuno: [Indoor::poll()](Indoor.h) è direttamente l'hook `pollSensor` dello scheduler | [Indoor::poll()](Indoor.h) | `Indoor::Sample` (temperatura, umidità, pressione, più l'IAQ col BME680 e senza umidità col BMP280), mostrato nel riquadro indoor |
 | Meteo OpenWeather | `runWeatherFetch()` | [Weather::runFetch()](Weather.h), che chiama `fetchOneCall()` ([Weather.h](Weather.h)) | Condizioni correnti, slot di previsione, alba e tramonto |
 | Calendario Google | `runGoogleCalendarFetch()` | [Calendar::Google::runFetch()](Calendar.h), che chiama `refreshGoogleToken()` e `fetchGoogleEvents()` | Lista eventi |
 | Calendario Outlook | `runOutlookCalendarFetch()` | [Calendar::Outlook::runFetch()](Calendar.h), che chiama `refreshOutlookToken()` e `fetchOutlookEvents()` | Lista eventi |
@@ -510,7 +510,7 @@ Un produttore che fallisce, o la cui chiave manca o è errata, interrompe solo l
 #### Produttori indiretti
 
 - [Clock::sincronizza()](Clock.h) con [Clock::valido()](Clock.h) fornisce l'ora SNTP. Non disegna niente, ma condiziona i due calendari (`isClockValidForCalendars()`) e i calcoli di data in calendario e meteo. [Clock::resyncIfStale()](Clock.h), chiamata da `wifiOn()`, la risincronizza ogni `CLOCK_RESYNC_INTERVAL_MS`: in light sleep l'RTC gira sull'oscillatore RC interno, che anticipa di qualche secondo all'ora. La correzione compare nel log come `SNTP: correzione X ms dopo Y min (Z ppm)`.
-- Il sensore è il primo passo di ogni ciclo dello scheduler. Col BME680 la sua scadenza ([Indoor::msUntilNextPoll()](Indoor.h), 300 s più 1 s dall'ultima chiamata) è l'orologio del ciclo. Senza sensore (`Indoor::attivo()` falso), e col BME280 che non ha scadenza propria e non registra l'hook `msUntilSensorPoll`, il ciclo è interno: il BME280 si legge all'inizio di ogni ciclo dentro la fascia WiFi, e di notte il dispositivo dorme fino all'apertura. Col BME680, dopo `run()` le uscite si leggono per riferimento con `getOutputs()`, senza la callback della libreria che le copierebbe per valore insieme all'intero `Bsec2`; un campione è nuovo quando il loro `time_stamp` cambia.
+- Il sensore è il primo passo di ogni ciclo dello scheduler. Col BME680 la sua scadenza ([Indoor::msUntilNextPoll()](Indoor.h), 300 s più 1 s dall'ultima chiamata) è l'orologio del ciclo. Senza sensore (`Indoor::attivo()` falso), e col BME280 o il BMP280 che non hanno scadenza propria e non registrano l'hook `msUntilSensorPoll`, il ciclo è interno: il sensore si legge all'inizio di ogni ciclo dentro la fascia WiFi, e di notte il dispositivo dorme fino all'apertura. Col BME680, dopo `run()` le uscite si leggono per riferimento con `getOutputs()`, senza la callback della libreria che le copierebbe per valore insieme all'intero `Bsec2`; un campione è nuovo quando il loro `time_stamp` cambia.
 - [Weather::recordHistory()](Weather.h) accumula lo storico della temperatura. Alimenta il grafico di `drawTempChart()`.
 - [Tuya::runPublish()](Tuya.h) pubblica il campione appena letto nello stesso ciclo e non porta dati al pannello, nè comanda il refresh: il badge `TUYA ERR` lo legge `drawBanner()` da `Tuya::hasFailed()` al momento del disegno.
 
@@ -628,27 +628,31 @@ Widget del mese e lista eventi Outlook + Google.
 ### Indoor (`Indoor.h`)
 
 Lettura del sensore ambientale via I2C. Il sensore montato si sceglie in testa a
-[`Indoor.h`](Indoor.h) con uno solo dei due define (zero o due danno `#error`):
+[`Indoor.h`](Indoor.h) con uno solo dei tre define (nessuno o più di uno danno `#error`):
 
 - `INDOOR_SENSOR_BME680`: **Bosch BME680** con fusione IAQ della libreria
   **Bosch BSEC2** in modalità **ULP**, un campione ogni 300 s, che è il modo con cui
   BSEC è sottoscritto e non un intervallo configurabile;
 - `INDOOR_SENSOR_BME280`: **Bosch BME280** con la libreria **Adafruit BME280** in
-  forced mode, letto all'inizio di ogni ciclo dentro la fascia WiFi. Niente IAQ.
+  forced mode, letto all'inizio di ogni ciclo dentro la fascia WiFi. Niente IAQ;
+- `INDOOR_SENSOR_BMP280`: **Bosch BMP280** con la libreria **Adafruit BMP280** in
+  forced mode, letto come il BME280. Niente IAQ e niente umidità: è il chip con ID
+  0x58 che spesso si vende per BME280.
 
-Il ramo non scelto non entra nella build: col BME280 bsec2 e BME68x non vengono nè
-compilate nè collegate (circa 49 KB di flash e 4,6 KB di DRAM in meno), perchè
-arduino-cli scopre le librerie dagli `#include` visti dal preprocessore. Il modulo
-espone una cache (`Indoor::sample()`) con temperatura, umidità e pressione (hPa), più
-l'indice IAQ (0-500) e il livello di calibrazione (0-3) col BME680, mostrata nel
-riquadro Interno: pressione in terza riga con entrambi i sensori, IAQ in quarta solo
-col BME680.
+I rami non scelti non entrano nella build: col BME280 o col BMP280 bsec2 e BME68x
+non vengono nè compilate nè collegate (circa 49 KB di flash e 4,6 KB di DRAM in
+meno), perchè arduino-cli scopre le librerie dagli `#include` visti dal
+preprocessore. Il modulo espone una cache (`Indoor::sample()`) con temperatura,
+umidità (assente col BMP280) e pressione (hPa), più l'indice IAQ (0-500) e il
+livello di calibrazione (0-3) col BME680, mostrata nel riquadro Interno: pressione
+in terza riga sotto l'umidità, IAQ in quarta solo col BME680. Col BMP280 la riga
+dell'umidità non c'è e la pressione sale in seconda.
 
 **Sensore BME680 (BSEC)**: `begin()` sottoscrive `IAQ`, `STABILIZATION_STATUS`,
 temperatura e umidità compensate dal calore e pressione grezza, a campionamento ULP.
 Risoluzione e accuratezza sono quelle del datasheet Bosch. Il campione si memorizza
 nei tipi minimi che bastano alla risoluzione utile (`Indoor::Sample` pesa 20 byte, 16
-col BME280 che non ha i campi IAQ), e
+col BME280 che non ha i campi IAQ e col BMP280 che non ha neanche l'umidità), e
 il display lo arrotonda ulteriormente (`Indoor::shownTemperature()`, `shownPressure()`
 e `shownIaq()`), così le oscillazioni sotto quella risoluzione non cambiano il frame e
 il driver può saltare il refresh. La temperatura mostrata non è mai `-0.0`: fra -0,25 e
@@ -716,7 +720,7 @@ con il dispositivo sempre alimentato e senza riavvii:
   BSEC 3.3.0.1 è pubblicato per BME688 e BME690, non ha un wrapper Arduino
   ufficiale, cambia API e non cambia i vincoli dell'ULP.
 
-**Sensore BME280 (Adafruit)**: `begin()` porta il sensore in forced mode con
+**Sensori BME280 e BMP280 (Adafruit)**: col BME280 `begin()` porta il sensore in forced mode con
 oversampling x1 su temperatura, pressione e umidità e filtro IIR spento, il profilo
 "weather monitoring" del datasheet. `poll()` avvia una misura (circa 10 ms), poi legge
 le tre grandezze. In forced mode ogni 5 minuti il sensore non si scalda da sè: non c'è
@@ -734,7 +738,15 @@ campionamento e scarta la lettura.
 | Umidità | 0,008 %RH | ±3 %RH fra 20 e 80 %RH a 25 °C | `uint8_t` | 1 %RH (intero) |
 | Pressione | 2,62 Pa | assoluta ±1 hPa, relativa ±0,12 hPa | `uint16_t` | 2 mBar |
 
-Il sensore non ha una scadenza propria, quindi non registra l'hook
+**BMP280**: stessa forced mode con oversampling x1 su temperatura e pressione e
+filtro spento, con la libreria Adafruit BMP280 (oltre ad Adafruit Unified Sensor).
+Non serve il controllo di `ctrl_hum`: il registro non esiste, e
+`takeForcedMeasurement()` riscrive a ogni misura l'intero `ctrl_meas`
+(sovracampionamento e modo) dalla copia software, quindi dopo un reset la misura
+parte già configurata, mentre il filtro spento è il valore di reset di `config`.
+Temperatura e pressione hanno la risoluzione e i tipi della tabella qui sopra.
+
+Nessuno dei due ha una scadenza propria, quindi non registra l'hook
 `msUntilSensorPoll` dello scheduler: il ciclo è interno, della stessa durata
 `CYCLE_S`, e `poll()` gira all'inizio di ogni ciclo dentro la fascia WiFi. Di notte
 nessun risveglio fino all'apertura della fascia, e niente NVS. La libreria Adafruit
@@ -742,33 +754,35 @@ non segnala gli errori I2C, e su un bus guasto restituisce byte non letti: `poll
 scarta ogni lettura fuori dal range operativo del datasheet (-40..85 °C,
 300..1100 hPa) e lascia scadere il campione invece di mostrare un valore inventato.
 Il campione scade dopo `INDOOR_SAMPLE_MAX_AGE_MS`, cioè 1,5 periodi, alla seconda
-lettura persa: una lettura persa si tollera con entrambi i sensori, perchè col ciclo
-interno del BME280 le letture distano esattamente `CYCLE_S`, mentre col BME680 il poll
+lettura persa: una lettura persa si tollera con ogni sensore, perchè col ciclo
+interno di BME280 e BMP280 le letture distano esattamente `CYCLE_S`, mentre col BME680 il poll
 cade a un periodo più il margine.
 
 **Config hardware** (`INDOOR_I2C_ADDR`, `INDOOR_SDA_PIN`, `INDOOR_SCL_PIN`,
-`INDOOR_I2C_CLOCK_HZ`) in [`Indoor.h`](Indoor.h): default 0x77 / SDA 21 / SCL 16 /
-400 kHz, gli stessi per i due sensori. Molti moduli BME280 economici escono a 0x76.
-Se il sensore non è collegato o l'indirizzo è errato `begin()` logga `[BME680] init
-failed` (o `[BME280] init failed`) e il modulo si comporta come un no-op: meteo,
+`INDOOR_I2C_CLOCK_HZ`) in [`Indoor.h`](Indoor.h): indirizzo 0x76 col BMP280 e 0x77
+con BME680 e BME280 (lo decide il pin SDO del modulo, non il chip), SDA 21 / SCL 16 /
+400 kHz per tutti e tre. Se il sensore non è collegato o l'indirizzo è errato `begin()` logga
+`[BME680] init failed` (o `[BME280]`, `[BMP280]`) e il modulo si comporta come un no-op: meteo,
 calendario e display continuano a girare.
 
-Con `I2C_DEBUG` a 1 (default in [`Indoor.h`](Indoor.h), da riportare a 0 a
-regime) `begin()` diagnostica il bus prima di avviare il sensore: sonda 0x77 e 0x76
-(gli unici indirizzi di BME680 e BME280), controlla il chip ID e misura il clock
+Con `I2C_DEBUG` a 1 (in [`Indoor.h`](Indoor.h) è a 0, si accende durante il
+bring-up di un sensore) `begin()` diagnostica il bus prima di avviare il sensore: sonda 0x77 e 0x76
+(gli unici indirizzi dei tre sensori), controlla il chip ID e misura il clock
 massimo a cui il blocco di calibrazione si rilegge identico, salendo da 100 kHz a
-1 MHz. Le righe `[BME680] i2c: ...` (o `[BME280]`) riportano i pin in uso e il
+1 MHz. Le righe `[I2C_debug]` riportano i pin in uso e il
 livello di SDA e SCL a bus fermo (una linea a 0 è quella bloccata), e dicono se
 manca il dispositivo (cablaggio, alimentazione, CS e SDO della breakout), se il bus
 va in timeout (pull-up), se il chip non è quello selezionato (0x61 BME680, 0x60
-BME280, 0x58 BMP280, che spesso si vende per BME280 ma non ha l'umidità), e quali
+BME280, 0x58 BMP280, che spesso si vende per BME280 ma non ha l'umidità e va
+selezionato con `INDOOR_SENSOR_BMP280`), e quali
 valori dare a `INDOOR_I2C_ADDR` e `INDOOR_I2C_CLOCK_HZ`. Costa circa 100 ms al boot
 e, senza sensore, il firmware prosegue come sopra.
 
 ### Tuya (`Tuya.h`)
 
 Pubblica le grandezze di `Indoor::sample()` (cinque col BME680, le tre senza IAQ
-col BME280) sul cloud Tuya con
+col BME280; col BMP280, che non misura l'umidità, `begin()` lascia la telemetria
+disattivata come senza credenziali) sul cloud Tuya con
 **TuyaLink**, il canale MQTT che Tuya offre per hardware non suo, così che i
 dati compaiano nell'app Android **Smart Life**. Il dispositivo si associa
 scansionando il QR code generato dalla console: il firmware non fa nessun
@@ -1065,7 +1079,7 @@ void setup()
   Weather::begin();
   Calendar::Outlook::begin();
   Calendar::Google::begin();
-  Indoor::begin();                           // BME680 (BSEC2 ULP, stato da NVS) o BME280 (forced)
+  Indoor::begin();                           // BME680 (BSEC2 ULP, stato da NVS), BME280 o BMP280 (forced)
   Tuya::begin();                             // topic e client id; nessuna rete qui dentro
   WallpaperStore::begin();                   // wallpaper dalla partizione in flash, già dal primo frame
   if (!(Clock::valido() && !Scheduler::isInsideRadioHours()))
@@ -1096,8 +1110,8 @@ void loop()
 
 **Il ciclo.** Lo scheduler ([Scheduler.h](Scheduler.h)) ha un solo orologio, il ciclo
 del sensore: un'interrogazione del BME680 ogni `CYCLE_S` (300 s, il periodo ULP di
-BSEC). Senza sensore, e col BME280 che non ha una scadenza propria, il ciclo è
-interno e dura lo stesso; il BME280 si legge solo nei cicli dentro la fascia WiFi.
+BSEC). Senza sensore, e col BME280 o il BMP280 che non hanno una scadenza propria, il
+ciclo è interno e dura lo stesso; il sensore si legge solo nei cicli dentro la fascia WiFi.
 Ogni ciclo fa tre passi,
 sempre in quest'ordine:
 
@@ -1188,7 +1202,8 @@ carica da `/wallpaper`, a piena misura del riquadro su entrambi i pannelli:
 > [`tools/layout_preview.py`](tools/layout_preview.py) e non si modificano a
 > mano: dopo ogni modifica del layout si rigenerano con
 > `python tools/layout_preview.py`, che legge anche font GFX, icone e wallpaper
-> veri e richiede Pillow. Il wallpaper lo legge dai `.bin` di
+> veri e richiede Pillow. Il riquadro Interno è sempre quello del BME680, il più
+> completo, qualunque sensore selezioni [`Indoor.h`](Indoor.h). Il wallpaper lo legge dai `.bin` di
 > [`wallpaper/`](wallpaper/): se manca si genera prima con
 > [`tools/wallpaper_bin.py`](tools/wallpaper_bin.py).
 
@@ -1227,7 +1242,7 @@ Le cadenze vivono in [`Timings.h`](Timings.h), insieme al **pavimento** di ciasc
 sono modificabili a runtime dalla pagina `/config` della finestra di manutenzione
 (persistenza NVS, effetto dal giro successivo senza riavvio). Il sampling BME680
 (BSEC ULP, 300 s) NON è configurabile: è il profilo BSEC2 fissato in
-[`Indoor.h`](Indoor.h). Il BME280 si legge una volta per ciclo.
+[`Indoor.h`](Indoor.h). Il BME280 e il BMP280 si leggono una volta per ciclo.
 
 ---
 
@@ -1413,7 +1428,7 @@ Ogni esito è loggato con durata e prossimo slot:
 | Buffer in RAM non allocabile (heap insufficiente) | Download non avviato, prima della GET e dell'handshake e senza invalidare l'immagine valida (`CinemaStore::ensureAllocated()`), log `buffer non allocabile`; il riquadro mostra il wallpaper | L'allocazione si ritenta prima di ogni download: il riquadro non si disattiva |
 | Wallpaper assente o partizione mancante | Il riquadro mostra il wallpaper predefinito del firmware ([wallpaper/img_great_wave.h](wallpaper/img_great_wave.h)) | Al caricamento da `/wallpaper`; senza partizione, dopo un flash via seriale con `partitions.csv` |
 | Tuya (broker, credenziali, PUBACK mancante) | Badge `TUYA ERR` rosso sul bordo inferiore del riquadro Interno, nel frame del ciclo. Nessun effetto sul resto del firmware | Alla cadenza piena `tuya_min`: nessun ritento |
-| BME680 o BME280 (init failed) | Lo scheduler non interroga il sensore (`Indoor::attivo()` falso) e il ciclo diventa interno, ogni `CYCLE_S`; riquadro Interno a `--` | Mai (richiede reboot dopo aver risolto il cablaggio I2C) |
+| BME680, BME280 o BMP280 (init failed) | Lo scheduler non interroga il sensore (`Indoor::attivo()` falso) e il ciclo diventa interno, ogni `CYCLE_S`; riquadro Interno a `--` | Mai (richiede reboot dopo aver risolto il cablaggio I2C) |
 | Orologio mai sincronizzato (SNTP irraggiungibile) | I task che chiedono l'ora (calendari, Tuya, percorso, cinema) restano **sospesi**, la lista eventi mostra i placeholder `--` e il riquadro il wallpaper; il frame si disegna comunque a ogni ciclo. Anche senza task dovuti lo scheduler riaccende la radio ogni `CLOCK_RECOVERY_CYCLES` cicli per riprendere l'ora | Al primo SNTP riuscito i task sospesi girano nello stesso giro, senza aver consumato nessuno slot |
 
 **Principio di base**: ogni modulo applicativo è **completamente isolato**.

@@ -2,22 +2,26 @@
 #define INDOOR_H
 
 /**
- * Sensore ambientale montato: va definito uno e uno solo dei due.
+ * Sensore ambientale montato: va definito uno e uno solo dei tre.
  *
  *   INDOOR_SENSOR_BME680  Bosch BME680 con la libreria BSEC2 in ULP: T e RH
  *                         heat-compensated, pressione e IAQ con accuratezza.
  *   INDOOR_SENSOR_BME280  Bosch BME280 con la libreria Adafruit in forced
  *                         mode: T, RH e pressione, nessun IAQ.
+ *   INDOOR_SENSOR_BMP280  Bosch BMP280 con la libreria Adafruit in forced
+ *                         mode: T e pressione, nè umidità nè IAQ. Chip ID
+ *                         0x58, spesso venduto come BME280.
  *
- * Il ramo non scelto non entra nella build: arduino-cli scopre le librerie
- * dagli #include che vede il preprocessore, quindi col BME280 la libreria
- * BSEC non viene nè compilata nè collegata.
+ * I rami non scelti non entrano nella build: arduino-cli scopre le librerie
+ * dagli #include che vede il preprocessore, quindi si compila e si collega
+ * solo la libreria del sensore scelto.
  */
-#define INDOOR_SENSOR_BME280
-// #define INDOOR_SENSOR_BME680
+// #define INDOOR_SENSOR_BME280
+#define INDOOR_SENSOR_BME680
+// #define INDOOR_SENSOR_BMP280
 
-#if defined(INDOOR_SENSOR_BME680) == defined(INDOOR_SENSOR_BME280)
-#error "Indoor.h: definire uno e uno solo fra INDOOR_SENSOR_BME680 e INDOOR_SENSOR_BME280"
+#if defined(INDOOR_SENSOR_BME680) + defined(INDOOR_SENSOR_BME280) + defined(INDOOR_SENSOR_BMP280) != 1
+#error "Indoor.h: definire uno e uno solo fra INDOOR_SENSOR_BME680, INDOOR_SENSOR_BME280 e INDOOR_SENSOR_BMP280"
 #endif
 
 #include <Arduino.h>
@@ -30,14 +34,17 @@
 #include <bsec2.h>
 #include <Preferences.h>
 #define INDOOR_TAG "BME680"
-#else
+#elif defined(INDOOR_SENSOR_BME280)
 #include <Adafruit_BME280.h>
 #define INDOOR_TAG "BME280"
+#else
+#include <Adafruit_BMP280.h>
+#define INDOOR_TAG "BMP280"
 #endif
 
 /**
- * Modulo header-only del sensore ambientale interno (I2C), BME680 o BME280
- * secondo il define qui sopra.
+ * Modulo header-only del sensore ambientale interno (I2C), BME680, BME280 o
+ * BMP280 secondo il define qui sopra.
  *
  * BME680: libreria Bosch BSEC2 in modalita' ULP (sample period = 300 s).
  * BSEC fornisce T e RH heat-compensated, pressione raw e IAQ calibrato (0-500) con livello di accuratezza 0..3.
@@ -46,15 +53,21 @@
  * La scadenza di BSEC è l'orologio del ciclo: lo scheduler chiama poll() alla
  * scadenza di msUntilNextPoll(), anche di notte.
  *
- * BME280: libreria Adafruit in forced mode, oversampling x1 e filtro spento,
- * il profilo "weather monitoring" del datasheet. Il sensore non ha una
+ * BME280 e BMP280: libreria Adafruit in forced mode, oversampling x1 e filtro
+ * spento, il profilo "weather monitoring" del datasheet. Il sensore non ha una
  * scadenza propria: lo scheduler tiene il ciclo interno e chiama poll()
  * all'inizio di ogni ciclo dentro la fascia WiFi, mai di notte.
  *
- * In entrambi i casi poll() è il primo passo del ciclo, e il frame legge poi
+ * In ogni caso poll() è il primo passo del ciclo, e il frame legge poi
  * da sè il campione, solo dentro la fascia WiFi.
  */
+/** Indirizzo I2C: lo decide il pin SDO del modulo (GND = 0x76, 3,3 V = 0x77),
+ *  non il chip. 0x76 è il modulo BMP280 in uso, 0x77 il BME680. */
+#ifdef INDOOR_SENSOR_BMP280
+#define INDOOR_I2C_ADDR   0x76
+#else
 #define INDOOR_I2C_ADDR   0x77
+#endif
 #define INDOOR_SDA_PIN    21
 #define INDOOR_SCL_PIN    16
 
@@ -68,7 +81,7 @@
 /**
  * Diagnosi del bus I2C al boot, da accendere durante il bring-up del sensore.
  * A 1 begin() sonda i due soli indirizzi possibili del sensore (0x76 e 0x77,
- * gli stessi per BME680 e BME280: quello configurato e l'altro), verifica il
+ * gli stessi per i tre sensori: quello configurato e l'altro), verifica il
  * chip ID e misura il clock massimo a cui il blocco di calibrazione si rilegge
  * identico, poi avvia il sensore su indirizzo e clock trovati, loggando quali
  * costanti correggere. Costa ~100 ms una volta sola; se il sensore non c'è il
@@ -77,7 +90,7 @@
  * riportato a 0 dopo aver fissato le due costanti.
  */
 #ifndef I2C_DEBUG
-#define I2C_DEBUG 1
+#define I2C_DEBUG 0
 #endif
 
 namespace Indoor
@@ -91,14 +104,17 @@ namespace Indoor
    * BSEC espone ogni grandezza come float perchè ha un solo campo signal, ma
    * qui i tipi seguono il dato: il decimale è significativo solo per la
    * temperatura, mentre umidità, pressione e IAQ stanno nel tipo intero più
-   * piccolo che ne contiene il range. I campi IAQ esistono solo col BME680:
-   * un uso non protetto da #ifdef INDOOR_SENSOR_BME680 non compila.
+   * piccolo che ne contiene il range. I campi IAQ esistono solo col BME680 e
+   * l'umidità manca col BMP280: un uso non protetto dal #ifdef del sensore
+   * non compila.
    */
   struct Sample
   {
     bool     valid;
     float    temperature;   // °C (col BME680 heat compensated)
+#ifndef INDOOR_SENSOR_BMP280
     uint8_t  humidity;      // %RH (col BME680 heat compensated), arrotondata
+#endif
     uint16_t pressure;      // mBar (= hPa), arrotondati
 #ifdef INDOOR_SENSOR_BME680
     uint16_t iaq;           // 0-500
@@ -174,7 +190,7 @@ namespace Indoor
     inline constexpr uint8_t CHIP_ID   = BME68X_CHIP_ID;
     inline constexpr uint8_t CALIB_REG = BME68X_REG_COEFF1;
     inline constexpr uint8_t CALIB_LEN = BME68X_LEN_COEFF1;
-#else
+#elif defined(INDOOR_SENSOR_BME280)
     inline Adafruit_BME280 bme;
 
     /** Chip ID e blocco di calibrazione del BME280, per la diagnostica I2C.
@@ -226,6 +242,15 @@ namespace Indoor
       value = (uint8_t)Wire.read();
       return true;
     }
+#else
+    inline Adafruit_BMP280 bmp;
+
+    /** Chip ID e blocco di calibrazione del BMP280, per la diagnostica I2C.
+     *  La libreria confronta il chip ID con BMP280_CHIPID; il blocco sono i
+     *  trim dig_T1..dig_P9, agli stessi registri del BME280. */
+    inline constexpr uint8_t CHIP_ID   = BMP280_CHIPID;
+    inline constexpr uint8_t CALIB_REG = BMP280_REGISTER_DIG_T1;
+    inline constexpr uint8_t CALIB_LEN = 24;
 #endif
 
     /**
@@ -366,7 +391,7 @@ namespace Indoor
     /** Letture ripetute per ogni clock dello sweep di findMaxClock(). */
     inline constexpr uint8_t I2C_SWEEP_READS = 16;
 
-    /** Registro del chip ID, lo stesso su BME680 e BME280. */
+    /** Registro del chip ID, lo stesso sui tre sensori. */
     inline constexpr uint8_t REG_CHIP_ID = 0xD0;
 
     /**
@@ -413,7 +438,8 @@ namespace Indoor
           if (!readRegs(addr, CALIB_REG, buf, sizeof(buf)) ||
               memcmp(ref, buf, sizeof(ref)) != 0)
           {
-            LOG(INDOOR_TAG, "i2c: errore a %lu kHz", (unsigned long)(f / 1000UL));
+            LOG("I2C_debug", "a %lu kHz le letture sbagliano, il bus non regge questa frequenza",
+                (unsigned long)(f / 1000UL));
             return max;
           }
         }
@@ -423,13 +449,29 @@ namespace Indoor
     }
 
     /**
+     * Nome del sensore Bosch con il chip ID dato, nullptr se non è uno dei
+     * tre supportati. Coincide col suffisso del define INDOOR_SENSOR_*.
+     * Usata da debugDetect().
+     */
+    inline const char* nomeChip(uint8_t id)
+    {
+      switch (id)
+      {
+        case 0x61: return "BME680";
+        case 0x60: return "BME280";
+        case 0x58: return "BMP280";
+        default:   return nullptr;
+      }
+    }
+
+    /**
      * Rileva il sensore sul bus e misura il clock: sonda i due indirizzi
-     * ammessi da BME680 e BME280 (la sonda di Wire gira sempre a 100 kHz,
+     * ammessi dai tre sensori (la sonda di Wire gira sempre a 100 kHz,
      * quale che sia il clock impostato), controlla il chip ID e lascia Wire al
      * clock da usare, cioè INDOOR_I2C_CLOCK_HZ se il bus lo regge, altrimenti
      * il massimo misurato. Ogni esito negativo è loggato con la sua causa.
      * Prima della sonda logga i pin in uso e il livello di SDA e SCL a bus
-     * fermo: entrambi devono leggersi alti, una linea a 0 è quella bloccata.
+     * fermo: entrambi devono leggersi alti, una linea bassa è quella bloccata.
      * Il livello è digitale, quindi una linea a metà tensione può leggersi in
      * un modo o nell'altro: in quel caso decide il tester.
      * Usata da begin() con I2C_DEBUG a 1.
@@ -437,10 +479,12 @@ namespace Indoor
      */
     inline bool debugDetect(uint8_t& addr)
     {
-      LOG(INDOOR_TAG, "i2c: SDA GPIO%d, SCL GPIO%d, livelli a riposo SDA=%d SCL=%d (atteso 1 e 1)",
-          INDOOR_SDA_PIN, INDOOR_SCL_PIN,
-          gpio_get_level((gpio_num_t)INDOOR_SDA_PIN),
-          gpio_get_level((gpio_num_t)INDOOR_SCL_PIN));
+      const int sda = gpio_get_level((gpio_num_t)INDOOR_SDA_PIN);
+      const int scl = gpio_get_level((gpio_num_t)INDOOR_SCL_PIN);
+      LOG("I2C_debug", "a bus fermo SDA (GPIO%d) %s, SCL (GPIO%d) %s%s",
+          INDOOR_SDA_PIN, sda ? "alta" : "BASSA",
+          INDOOR_SCL_PIN, scl ? "alta" : "BASSA",
+          sda && scl ? ", ok" : ": devono essere alte, la linea bassa va misurata col tester");
 
       const uint8_t candidati[] = {
         INDOOR_I2C_ADDR,
@@ -460,11 +504,12 @@ namespace Indoor
       if (addr == 0)
       {
         if (esito == 5)
-          LOG(INDOOR_TAG, "i2c: timeout sul bus, pull-up assenti o linea bloccata bassa");
+          LOG("I2C_debug", "bus bloccato (timeout): SDA o SCL resta bassa, "
+              "oppure mancano i pull-up");
         else
-          LOG(INDOOR_TAG, "i2c: nessuna risposta a 0x%02X e 0x%02X, controllare "
-              "alimentazione 3,3 V, SDA/SCL, CS a 3,3 V e SDO non flottante",
-              (unsigned)candidati[0], (unsigned)candidati[1]);
+          LOG("I2C_debug", "nessun sensore risponde nè a 0x%02X nè a 0x%02X: "
+              "controllare alimentazione a 3,3 V, fili SDA e SCL, CS a 3,3 V e "
+              "SDO collegato", (unsigned)candidati[0], (unsigned)candidati[1]);
         return false;
       }
 
@@ -472,33 +517,42 @@ namespace Indoor
       Wire.setClock(100000UL);
       if (!readRegs(addr, REG_CHIP_ID, &chipId, 1))
       {
-        LOG(INDOOR_TAG, "i2c: ACK a 0x%02X ma lettura del chip ID fallita", (unsigned)addr);
+        LOG("I2C_debug", "un dispositivo risponde a 0x%02X ma non si riesce a "
+            "leggerne il chip ID: contatti instabili", (unsigned)addr);
         return false;
       }
       if (chipId != CHIP_ID)
       {
-        LOG(INDOOR_TAG, "i2c: a 0x%02X chip ID 0x%02X, atteso 0x%02X "
-            "(0x61 = BME680, 0x60 = BME280, 0x58 = BMP280)",
-            (unsigned)addr, (unsigned)chipId, (unsigned)CHIP_ID);
+        const char* trovato = nomeChip(chipId);
+        if (trovato)
+          LOG("I2C_debug", "a 0x%02X c'è un %s, ma il firmware è compilato per "
+              INDOOR_TAG ": in Indoor.h selezionare INDOOR_SENSOR_%s",
+              (unsigned)addr, trovato, trovato);
+        else
+          LOG("I2C_debug", "a 0x%02X risponde un chip con ID 0x%02X, che non è "
+              "nè un BME680 nè un BME280 nè un BMP280",
+              (unsigned)addr, (unsigned)chipId);
         return false;
       }
 
       const uint32_t max = findMaxClock(addr);
       if (max == 0)
       {
-        LOG(INDOOR_TAG, "i2c: letture instabili già a 100 kHz");
+        LOG("I2C_debug", "letture sbagliate già a 100 kHz: contatti o cablaggio instabili");
         return false;
       }
-      LOG(INDOOR_TAG, "i2c: " INDOOR_TAG " a 0x%02X, clock massimo affidabile %lu kHz%s",
-          (unsigned)addr, (unsigned long)(max / 1000UL),
-          max == 1000000UL ? " (tetto di Wire)" : "");
 
       const uint32_t clockHz = INDOOR_I2C_CLOCK_HZ <= max ? INDOOR_I2C_CLOCK_HZ : max;
       Wire.setClock(clockHz);
+      LOG("I2C_debug", INDOOR_TAG " trovato a 0x%02X, letture corrette fino a "
+          "%lu kHz%s, avvio a %lu kHz",
+          (unsigned)addr, (unsigned long)(max / 1000UL),
+          max == 1000000UL ? " (il massimo provato)" : "",
+          (unsigned long)(clockHz / 1000UL));
       if (addr != INDOOR_I2C_ADDR || clockHz != INDOOR_I2C_CLOCK_HZ)
-        LOG(INDOOR_TAG, "i2c: in uso 0x%02X a %lu kHz, aggiornare "
-            "INDOOR_I2C_ADDR / INDOOR_I2C_CLOCK_HZ",
-            (unsigned)addr, (unsigned long)(clockHz / 1000UL));
+        LOG("I2C_debug", "prima di spegnere I2C_DEBUG impostare in Indoor.h "
+            "INDOOR_I2C_ADDR 0x%02X e INDOOR_I2C_CLOCK_HZ %luUL",
+            (unsigned)addr, (unsigned long)clockHz);
       return true;
     }
 #endif
@@ -509,7 +563,7 @@ namespace Indoor
    * BME680: avvia BSEC2, ripristina l'eventuale stato salvato in NVS e
    * sottoscrive gli output in modalita' ULP (un sample ogni 300 s, coerente
    * col light sleep del ciclo main).
-   * BME280: avvia la libreria Adafruit e la porta in forced mode.
+   * BME280 e BMP280: avviano la libreria Adafruit e la portano in forced mode.
    * Con I2C_DEBUG a 1 indirizzo e clock vengono da debugDetect(), altrimenti
    * da INDOOR_I2C_ADDR e INDOOR_I2C_CLOCK_HZ.
    * Se il sensore non risponde il resto del firmware (meteo/calendario/display) continua a funzionare.
@@ -574,7 +628,7 @@ namespace Indoor
 
     lastStateSaveMs = millis();
     LOG("BME680", "init ok, ULP 5 min");
-#else
+#elif defined(INDOOR_SENSOR_BME280)
     bmeAddress = addr;
     if (!bme.begin(addr, &Wire))
     {
@@ -584,14 +638,28 @@ namespace Indoor
 
     applySampling();
     LOG("BME280", "init ok, forced mode");
+#else
+    if (!bmp.begin(addr))
+    {
+      LOG("BMP280", "init failed a 0x%02X: nessuna risposta o chip ID diverso da 0x58", (unsigned)addr);
+      return;
+    }
+
+    // Forced mode con oversampling x1 e filtro spento come il BME280, perchè
+    // il default della libreria è normal mode x16, che misura di continuo.
+    bmp.setSampling(Adafruit_BMP280::MODE_FORCED,
+                    Adafruit_BMP280::SAMPLING_X1,    // temperatura
+                    Adafruit_BMP280::SAMPLING_X1,    // pressione
+                    Adafruit_BMP280::FILTER_OFF);
+    LOG("BMP280", "init ok, forced mode");
 #endif
     sensorOk = true;
   }
 
   /** Vero quando il sensore è stato inizializzato con successo. È l'hook
    *  sensorActive dello scheduler: senza sensore poll() non viene chiamata e il
-   *  ciclo diventa interno. Col BME280 il ciclo è interno comunque, perchè il
-   *  sensore non registra msUntilSensorPoll. */
+   *  ciclo diventa interno. Col BME280 e col BMP280 il ciclo è interno
+   *  comunque, perchè il sensore non registra msUntilSensorPoll. */
   inline bool attivo() { return detail::sensorOk; }
 
 #ifdef INDOOR_SENSOR_BME680
@@ -668,7 +736,7 @@ namespace Indoor
       if (current.iaqAccuracy >= 3) savedAtFullAccuracy = true;
     }
   }
-#else
+#elif defined(INDOOR_SENSOR_BME280)
   /**
    * Interroga il sensore: una misura forzata (~10 ms con oversampling x1) e la
    * lettura di temperatura, pressione e umidità. Lo scheduler la chiama
@@ -725,6 +793,39 @@ namespace Indoor
 
     LOGV("BME280", "T=%.1fC RH=%u%% P=%umBar",
          current.temperature, (unsigned)current.humidity, (unsigned)current.pressure);
+  }
+#else
+  /**
+   * Interroga il sensore: una misura forzata e la lettura di temperatura e
+   * pressione, con la cadenza del BME280 e la stessa precondizione attivo().
+   *
+   * Nessun controllo di reset del chip: takeForcedMeasurement() riscrive
+   * ctrl_meas per intero (sovracampionamento e modo) dalla copia software
+   * della libreria, quindi dopo un reset la misura parte già configurata, e
+   * il filtro spento impostato da begin() è il valore di reset di config.
+   */
+  inline void poll()
+  {
+    using namespace detail;
+
+    // Stesso guasto I2C silenzioso del BME280: read8/read24 ignorano l'esito
+    // della transazione, e il range operativo del datasheet scarta la lettura.
+    // La pressione come negazione dell'intervallo valido scarta anche un NaN.
+    const float t = bmp.takeForcedMeasurement() ? bmp.readTemperature() : NAN;
+    const float p = bmp.readPressure() / 100.0f;   // Pa -> mBar (= hPa)
+    if (isnan(t) || t < -40.0f || t > 85.0f || !(p >= 300.0f && p <= 1100.0f))
+    {
+      LOG("BMP280", "lettura fallita: T=%.1f P=%.1f", t, p);
+      expireIfStale();
+      return;
+    }
+
+    current.temperature  = t;
+    current.pressure     = (uint16_t)toRounded(p);
+    current.valid        = true;
+    current.lastUpdateMs = millis();
+
+    LOGV("BMP280", "T=%.1fC P=%umBar", current.temperature, (unsigned)current.pressure);
   }
 #endif
 

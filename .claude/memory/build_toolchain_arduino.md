@@ -76,7 +76,8 @@ non viene usata, quindi una build da cartella vuota ricompila anche gli oggetti 
 **Librerie:** in `user\libraries` stanno solo quelle che `epd` usa: ArduinoJson 7.4.3, Adafruit GFX
 2.0.0 (font in `src\Fonts`, che `tools/layout_preview.py` cerca insieme al vecchio `Fonts`) + BusIO
 1.17.4, GxEPD2 1.6.9 (copia potata), bsec2 1.10.2610 (usa la precompilata `src\esp32`) + BME68x
-1.3.40408, Adafruit BME280 Library 2.3.0 + Adafruit Unified Sensor 1.1.15. GFX 2.0.0 non cambia la
+1.3.40408, Adafruit BME280 Library 2.3.0 + Adafruit Unified Sensor 1.1.15. Adafruit BMP280 Library
+3.0.0, che serve con `INDOOR_SENSOR_BMP280`, è installata solo sul Mac. GFX 2.0.0 non cambia la
 resa del firmware: i font FreeSans sono identici, lo spostamento del cursore di `setFont` scala con
 `setTextSize`, che il firmware non usa, e le anteprime rigenerate sono uguali byte per byte. `obd`
 dichiara `mcp_can` e `U8g2`, che il suo `build.ps1` controlla e non sono installate qui. Al cambio di

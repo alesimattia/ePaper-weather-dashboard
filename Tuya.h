@@ -23,7 +23,8 @@
  * Modulo header-only di telemetria verso il cloud Tuya, protocollo TuyaLink.
  *
  * Pubblica le grandezze del sensore lette da Indoor.h (cinque col BME680, le
- * tre senza IAQ col BME280) su un unico topic MQTT, così che il dispositivo,
+ * tre senza IAQ col BME280; col BMP280, che non misura l'umidità, la
+ * telemetria resta disattivata) su un unico topic MQTT, così che il dispositivo,
  * una volta associato con il QR code generato dalla console Tuya, mostri i
  * dati nell'app Android Smart Life.
  *
@@ -369,6 +370,12 @@ namespace Tuya
      */
     inline bool buildPayload(const Indoor::Sample& s, unsigned long ts, bool withAck)
     {
+#ifdef INDOOR_SENSOR_BMP280
+      // Col BMP280 begin() lascia la telemetria disattivata e runPublish() non
+      // arriva qui: senza umidità non c'è un report da comporre.
+      (void)s; (void)ts; (void)withAck;
+      return false;
+#else
       const unsigned long ageSec   = (millis() - s.lastUpdateMs) / 1000UL;
       const unsigned long sampleTs = (ageSec < ts) ? (ts - ageSec) : ts;
 
@@ -408,6 +415,7 @@ namespace Tuya
 #endif
 
       return n > 0 && (size_t)n < sizeof(payload);
+#endif
     }
 
     // -----------------------------------------------------------------------
@@ -840,7 +848,8 @@ namespace Tuya
    * Disattiva il modulo quando Env.h non contiene credenziali vere. Il caso è
    * concreto e non teorico: build.ps1 rigenera Env.h dal template quando
    * manca, e senza questo controllo il firmware spenderebbe un handshake TLS a
-   * ogni slot su un dispositivo non configurato.
+   * ogni slot su un dispositivo non configurato. Lo disattiva anche col
+   * BMP280, per cui la telemetria non è prevista.
    */
   inline void begin()
   {
@@ -853,13 +862,15 @@ namespace Tuya
     failedLast = false;
     msgSeq     = 0;
 
+#ifdef INDOOR_SENSOR_BMP280
+    enabled = false;
+    LOG("Tuya", "BMP280 senza umidità: telemetria disattivata");
+#else
     enabled = Net::isCredentialSet(TUYA_DEVICE_ID) && Net::isCredentialSet(TUYA_DEVICE_SECRET);
-
     if (!enabled)
-    {
       LOG("Tuya", "credenziali assenti in Env.h: telemetria disattivata");
-      return;
-    }
+#endif
+    if (!enabled) return;
 
     if (!parseBrokerUri(TUYA_MQTT_URI))
     {
@@ -1067,7 +1078,7 @@ namespace Tuya
       LOG("Tuya", "publish ok: T=%.1f RH=%u P=%u IAQ=%u acc=%u",
           s.temperature, (unsigned)s.humidity, (unsigned)s.pressure,
           (unsigned)s.iaq, (unsigned)s.iaqAccuracy);
-#else
+#elif defined(INDOOR_SENSOR_BME280)
       LOG("Tuya", "publish ok: T=%.1f RH=%u P=%u",
           s.temperature, (unsigned)s.humidity, (unsigned)s.pressure);
 #endif

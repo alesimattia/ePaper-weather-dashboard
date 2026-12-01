@@ -1,33 +1,60 @@
 ---
-name: Sensore Indoor (BME680 o BME280) - selezione, precisione e tipi
-description: un #define in Indoor.h sceglie BME680 (BSEC) o BME280 (Adafruit forced); cosa si spegne col BME280 e come; guasto I2C silenzioso di Adafruit, controllo di range con pressione NaN scartata e ctrl_hum riletto a ogni poll per riconoscere un reset del chip; scadenza del campione a un periodo e mezzo; BSEC espone ogni output come float generico; risoluzione e accuratezza da datasheet, i tipi di Indoor::Sample (campi IAQ solo BME680) e le riduzioni solo al display
+name: Sensore Indoor (BME680, BME280 o BMP280) - selezione, precisione e tipi
+description: un #define in Indoor.h sceglie BME680 (BSEC), BME280 o BMP280 (Adafruit forced); cosa si spegne col BME280 e col BMP280 (umidità: campo, riga del riquadro, Tuya) e come; guasto I2C silenzioso di Adafruit, controllo di range con pressione NaN scartata e ctrl_hum riletto a ogni poll per riconoscere un reset del chip; scadenza del campione a un periodo e mezzo; BSEC espone ogni output come float generico; risoluzione e accuratezza da datasheet, i tipi di Indoor::Sample (campi IAQ solo BME680) e le riduzioni solo al display
 type: reference
 ---
 
 ## Selezione del sensore (Indoor.h)
 
-- `#define INDOOR_SENSOR_BME280` oppure `INDOOR_SENSOR_BME680` in testa a `Indoor.h`;
-  zero o due → `#error`. I consumatori (`Weather.h`, `Tuya.h`, `.ino`, test stub di
-  `test_tuya.cpp`) testano direttamente `#ifdef INDOOR_SENSOR_BME680`; nessuna macro di
-  capacità. `tools/layout_preview.py` (`read_indoor_has_iaq()`) legge il define da
-  `Indoor.h` senza commenti.
-- Macro di cablaggio comuni: `INDOOR_I2C_ADDR` 0x77, `INDOOR_SDA_PIN` 21,
-  `INDOOR_SCL_PIN` 16, `INDOOR_I2C_CLOCK_HZ` 400 kHz; tag di log `INDOOR_TAG`.
+- Uno e uno solo fra `INDOOR_SENSOR_BME680`, `INDOOR_SENSOR_BME280`, `INDOOR_SENSOR_BMP280`
+  in testa a `Indoor.h` (attivo: BMP280, ID 0x58 a 0x76, clock max misurato 1 MHz); controllo
+  `defined(A) + defined(B) + defined(C) != 1` → `#error`. Catena `#ifdef BME680` /
+  `#elif defined(BME280)` / `#else` (= BMP280) in include, `detail`, `begin()`, `poll()`.
+  I consumatori testano direttamente i define, nessuna macro di capacità: IAQ con
+  `#ifdef INDOOR_SENSOR_BME680` (`Weather.h`, `Tuya.h`, `.ino` per l'hook), umidità con
+  `INDOOR_SENSOR_BMP280` (`Weather.h`, `Tuya.h`). `tools/layout_preview.py` NON legge il
+  define: disegna sempre il riquadro del BME680 (umidità, IAQ, badge TUYA ERR), per regola
+  dell'utente in CLAUDE.md: le anteprime mostrano tutte le funzionalità del software, e un
+  cambio di sensore non le rigenera.
+- `INDOOR_I2C_ADDR` per sensore = SDO del modulo: 0x76 BMP280 (modulo in uso), 0x77 BME680 e
+  BME280. Macro comuni: `INDOOR_SDA_PIN` 21, `INDOOR_SCL_PIN` 16, `INDOOR_I2C_CLOCK_HZ`
+  400 kHz; tag di log `INDOOR_TAG`. `I2C_DEBUG` 0 (acceso solo nel bring-up di un sensore).
 - `#include <bsec2.h>` dentro `#ifdef`: arduino-cli scopre le librerie con `g++ -E`
   (prova in `.build/includes.cache`, voci `missing_include_h`), quindi col BME280
-  bsec2 e BME68x non entrano nella build. Misurato sul Mac: BME280 1476708 B flash /
-  78752 B DRAM, BME680 1526968 / 83504 (−50 KB flash, −4,7 KB DRAM).
+  entra solo la libreria del sensore scelto. Misurato sul Mac (core 3.3.x, stessa
+  configurazione): BMP280 1498468 B flash / 82192 B DRAM statica, BME280 1514176 / 83496,
+  BME680 1564112 / 88240.
 - Col BME280: campi `iaq`/`iaqAccuracy` di `Sample` assenti (uso non protetto = errore di
   compilazione); riquadro con pressione in riga 3 (con entrambi i sensori) e riga 4
   vuota (IAQ in riga 4 solo BME680); Tuya a 3 property; nessuna NVS; niente
   `msUntilNextPoll()`, quindi l'hook `msUntilSensorPoll` non si registra e lo scheduler
   tiene il ciclo interno e non sveglia di notte, vedi [[scheduler_task_table]].
 - Restano senza `#ifdef` perchè inutilizzati non costano: `shownIaq()`, `iaqLabel()`,
-  `INDOOR_ICON_AIR_QUALITY`, le costanti `BSEC_*` di `Timings.h` (da cui deriva `CYCLE_S`).
-- Diagnostica `I2C_DEBUG` comune ai due: indirizzi 0x76/0x77 e registro chip ID 0xD0
-  uguali; per sensore `CHIP_ID` (0x61 / 0x60), `CALIB_REG`/`CALIB_LEN` (BME68X_COEFF1 23 B /
-  0x88 24 B = trim dig_T1..dig_P9). Il log distingue BMP280 (0x58), spesso venduto
-  come BME280.
+  `INDOOR_ICON_AIR_QUALITY`, `INDOOR_ICON_HUMIDITY` col BMP280, le costanti `BSEC_*` di
+  `Timings.h` (da cui deriva `CYCLE_S`).
+
+## BMP280 (Adafruit BMP280 3.0.0)
+
+- `Sample` senza `humidity` (uso non protetto = errore di compilazione); dimensione 16 B
+  come col BME280 (il padding assorbe il byte). Riquadro Interno: T in riga 1, pressione
+  sale in riga 2 (`pressureBaseline` in `renderIndoorBox()`), righe 3-4 vuote.
+- Tuya disattivato: `Tuya::begin()` lascia `enabled` falso col log "BMP280 senza umidità:
+  telemetria disattivata", `buildPayload()` ritorna false, log "publish ok" solo nei rami
+  BME680/BME280. Scelta dell'utente: niente report a 2 property. Vedi [[tuya_module]].
+- `bmp.begin(addr)` (chip ID atteso `BMP280_CHIPID` 0x58; 0x56/0x57 sono campioni) poi
+  `setSampling(MODE_FORCED, X1, X1, FILTER_OFF)` direttamente in `begin()`.
+- Nessun controllo di reset: `takeForcedMeasurement()` riscrive l'intero `ctrl_meas`
+  (osrs_t, osrs_p, mode) da `_measReg` a ogni misura, e `config` a reset = filtro spento e
+  t_sb 0, cioè quanto impostato. Stesso guasto I2C silenzioso di Adafruit BME280
+  (`read8/read24` ignorano l'esito; su bus morto STATUS letto = 0xF3, bit 0x08 a zero,
+  quindi il while di attesa esce): `poll()` usa lo stesso range −40..85 °C / 300..1100 hPa.
+- Diagnostica I2C: `CHIP_ID` = `BMP280_CHIPID`, `CALIB_REG` = `BMP280_REGISTER_DIG_T1`
+  (0x88), `CALIB_LEN` 24, come il BME280.
+- Diagnostica `I2C_DEBUG` comune ai tre: indirizzi 0x76/0x77 e registro chip ID 0xD0
+  uguali; per sensore `CHIP_ID` (0x61 / 0x60 / 0x58), `CALIB_REG`/`CALIB_LEN`
+  (BME68X_COEFF1 23 B / 0x88 24 B = trim dig_T1..dig_P9 per BME280 e BMP280). Un modulo
+  venduto come BME280 che logga chip ID 0x58 è un BMP280: va selezionato
+  `INDOOR_SENSOR_BMP280`.
 
 ## BME280 con Adafruit BME280 2.3.0
 

@@ -9,7 +9,10 @@ Scrive, a partire dalla root del repository:
     preview.svg                  il frame del 9.7", che GitHub mostra nel README
     preview_<pannello>.html      pagina locale con zoom, zone e coordinate
 
-I dati mostrati (meteo, eventi, sensore) sono di esempio. Il wallpaper è il
+I dati mostrati (meteo, eventi, sensore) sono di esempio. Il riquadro Interno è
+sempre quello del BME680, il sensore con tutte le righe, qualunque sensore
+selezioni Indoor.h: le anteprime documentano tutte le funzionalità del firmware,
+non la configurazione del momento. Il wallpaper è il
 wallpaper/<nome>_<pannello>.bin generato da tools/wallpaper_bin.py, alla
 misura esatta del riquadro. L'uscita è deterministica: rigenerare senza
 modifiche al layout non cambia nessun file.
@@ -138,12 +141,6 @@ def read_small_icons():
     text = strip_c_comments((ROOT / "icons.h").read_text(encoding="utf-8"))
     return {name: parse_c_bytes(text, f"INDOOR_ICON_{name}[")
             for name in re.findall(r"INDOOR_ICON_(\w+)\[", text)}
-
-
-def read_indoor_has_iaq():
-    """Vero se Indoor.h seleziona il BME680, l'unico dei due sensori con l'IAQ."""
-    text = strip_c_comments((ROOT / "Indoor.h").read_text(encoding="utf-8"))
-    return re.search(r"^\s*#define\s+INDOOR_SENSOR_BME680\b", text, flags=re.M) is not None
 
 
 def read_weather_icons():
@@ -679,8 +676,8 @@ class Frame:
         self.draw_left(text, time_x, baseline, BLACK)
 
     def draw_indoor(self):
-        """Weather::renderIndoorBox(): temperatura, umidità e pressione, più la qualità dell'aria in
-        quarta riga quando Indoor.h seleziona il BME680."""
+        """Weather::renderIndoorBox() nella versione del BME680, qualunque sensore selezioni Indoor.h:
+        temperatura, umidità e pressione, più la qualità dell'aria in quarta riga."""
         L, c, icons = self.L, self.c, self.sources["small_icons"]
         icon_x = L["INDOOR_ICON_X"]
         text_x = icon_x + L["SMALL_ICON_SIZE"] + L["SMALL_ICON_GAP"]
@@ -703,8 +700,6 @@ class Frame:
         end = row("PRESSURE", str(shown_pressure(SAMPLE_INDOOR["press"])), L["INDOOR_ROW3_BASELINE"])
         self.font("SMALL")
         self.draw_left("mBar", end + L["INDOOR_UNIT_GAP"], L["INDOOR_ROW3_BASELINE"], BLACK)
-        if not self.sources["indoor_has_iaq"]:
-            return
         # L'IAQ ripiega su FONT_SMALL quando il pedice, che parte dal cursore dopo il testo, supera il
         # margine destro del riquadro.
         accuracy = str(SAMPLE_INDOOR["acc"])
@@ -1075,7 +1070,6 @@ def generate(fonts_dir):
         "min_event_row_h": int(re.search(r"MIN_EVT_ROW_H\s*=\s*(\d+);", strip_c_comments(calendar)).group(1)),
         "small_icons": read_small_icons(),
         "weather_icons": read_weather_icons(),
-        "indoor_has_iaq": read_indoor_has_iaq(),
     }
     panels = panel_names()
     changed = []

@@ -16,8 +16,9 @@
  *
  * Non si verifica la rete nè il TLS: quelli si provano solo sul dispositivo.
  *
- * Il test gira con TUYA_REQUEST_ACK a 1 (come il .ino) e a 0: il runner lo
- * compila due volte, perchè i due rami hanno sequenze di pacchetti diverse.
+ * Il test gira con TUYA_REQUEST_ACK a 1 (come il .ino) e a 0, perchè i due
+ * rami hanno sequenze di pacchetti diverse, poi col payload a tre property del
+ * BME280 e con la telemetria disattivata del BMP280.
  */
 #ifdef _MSC_VER
 #define _CRT_SECURE_NO_WARNINGS
@@ -69,9 +70,11 @@ static EspFinto ESP;
 
 #define INDOOR_H
 // Sensore selezionato come in Indoor.h: di default il BME680 (5 property),
-// con -DINDOOR_SENSOR_BME280 il ramo a 3. La struct dello stub tiene i campi
-// IAQ in entrambi i casi, che Tuya.h col BME280 non legge.
-#ifndef INDOOR_SENSOR_BME280
+// con -DINDOOR_SENSOR_BME280 il ramo a 3 e con -DINDOOR_SENSOR_BMP280 la
+// telemetria disattivata. La struct dello stub tiene tutti i campi in ogni
+// caso: IAQ e umidità che Tuya.h non legge restano inutilizzati, e un loro uso
+// fuori dal ramo giusto lo ferma la build del firmware, con la struct vera.
+#if !defined(INDOOR_SENSOR_BME280) && !defined(INDOOR_SENSOR_BMP280)
 #define INDOOR_SENSOR_BME680
 #endif
 namespace Indoor
@@ -323,6 +326,24 @@ int main()
     ok(!Tuya::detail::parseBrokerUri("mqtts://:8883"), "parseBrokerUri: senza host è rifiutato");
     ok(!Tuya::detail::parseBrokerUri("mqtts://host:0"), "parseBrokerUri: porta 0 è rifiutata");
   }
+
+#ifdef INDOOR_SENSOR_BMP280
+  // --- BMP280: telemetria disattivata --------------------------------------
+  // Le credenziali dello stub sono valide, il campione pure e l'orologio è
+  // sincronizzato: l'unica ragione del no è il sensore. Il resto della suite
+  // pubblica, quindi qui si ferma.
+  {
+    std::printf("\n-- BMP280\n");
+    prepare(Scenario());
+    ok(!Tuya::detail::enabled, "begin() lascia il modulo disattivato");
+    ok(!Tuya::readyToPublish(), "readyToPublish è falso con campione valido e orologio sincronizzato");
+    ok(!Tuya::runPublish() && g_broker.created == 0 && g_broker.written.empty(),
+       "runPublish non apre nessuna connessione e non scrive niente");
+    ok(!Tuya::hasFailed(), "la telemetria disattivata non è un guasto da mostrare");
+  }
+  std::printf("\n%s\n", falliti ? "CI SONO FALLIMENTI" : "tutti i controlli superati");
+  return falliti ? 1 : 0;
+#endif
 
   // --- percorso nominale ---------------------------------------------------
   {

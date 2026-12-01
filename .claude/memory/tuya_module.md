@@ -1,6 +1,6 @@
 ---
 name: Modulo Tuya (TuyaLink su MQTT)
-description: Tuya.h pubblica il sensore Indoor (5 property col BME680, 3 senza IAQ col BME280) su TuyaLink con un client MQTT minimale su esp-tls; INVARIANTE dell'offline: connessione aperta dopo il PUBACK, mai DISCONNECT nè PINGREQ, keepalive 1200, rilascio solo a radio spenta in ogni punto che la spegne (wifiOff e Maintenance::chiudi); conferma del cloud solo nei primi publish dopo il boot; formato accettato, device model, catena TLS, Device Logs, task dello scheduler, badge TUYA ERR
+description: Tuya.h pubblica il sensore Indoor (5 property col BME680, 3 senza IAQ col BME280, disattivato col BMP280) su TuyaLink con un client MQTT minimale su esp-tls; INVARIANTE dell'offline: connessione aperta dopo il PUBACK, mai DISCONNECT nè PINGREQ, keepalive 1200, rilascio solo a radio spenta in ogni punto che la spegne (wifiOff e Maintenance::chiudi); conferma del cloud solo nei primi publish dopo il boot; formato accettato, device model, catena TLS, Device Logs, task dello scheduler, badge TUYA ERR
 type: project
 ---
 
@@ -8,7 +8,10 @@ type: project
 grandezze di `Indoor::sample()` sul cloud Tuya via **TuyaLink** (col BME280,
 `#ifdef INDOOR_SENSOR_BME680` spento, `buildPayload()` e il log "publish ok"
 hanno solo T, RH e P: `iaq_value` e `iaq_acc` restano nel device model senza
-aggiornarsi; test `test_tuya:-DINDOOR_SENSOR_BME280`), il canale MQTT
+aggiornarsi; test `test_tuya:-DINDOOR_SENSOR_BME280`; col BMP280, senza umidità, `begin()`
+lascia `enabled` falso come senza credenziali, `buildPayload()` ritorna false e nessun publish
+apre una connessione nè accende il badge; test `test_tuya:-DINDOOR_SENSOR_BMP280`, che si
+ferma dopo le funzioni pure; lo stub di `Sample` tiene tutti i campi), il canale MQTT
 che Tuya offre per hardware non suo. Il dispositivo si associa all'app Android
 Smart Life scansionando il QR code generato dalla console; il firmware non fa
 nessun pairing.

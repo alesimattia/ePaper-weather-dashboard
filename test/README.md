@@ -124,7 +124,7 @@ nello stesso passo); radio caduta durante il task, che registra il fallimento co
 saltato (nessun ritento, slot intatto, nessun tentativo speso) e lascia il task
 dovuto al ciclo con la radio su; watchdog del loop alimentato prima di ogni task
 eseguito; ciclo interno senza sensore;
-sensore senza scadenza propria (BME280, `msUntilSensorPoll` assente): ciclo
+sensore senza scadenza propria (BME280 o BMP280, `msUntilSensorPoll` assente): ciclo
 interno con la lettura in testa, nessuna lettura nè risveglio di notte, lettura
 prima del frame alla riapertura della fascia;
 rollover di `millis()` a 49,7 giorni; fascia fail-open con orologio non
@@ -182,9 +182,11 @@ SUBSCRIBE e attesa), mai più oltre e mai con `TUYA_REQUEST_ACK` a 0, perchè un
 risposta arrivata a radio spenta fa registrare a Tuya un Offline `client_closed`; il
 `code` della risposta si cerca nel corpo intero e non nella copia troncata per il
 log; il SUBACK si controlla per packet id e return code (0x80 = rifiutato, senza
-attendere la conferma e senza bloccare la telemetria). Gira tre volte: con
-`TUYA_REQUEST_ACK` a 1 e a 0, perchè i due rami hanno sequenze diverse, e con
-`INDOOR_SENSOR_BME280`, che pubblica 3 property invece di 5. Il test dichiara da
+attendere la conferma e senza bloccare la telemetria). Gira quattro volte: con
+`TUYA_REQUEST_ACK` a 1 e a 0, perchè i due rami hanno sequenze diverse, con
+`INDOOR_SENSOR_BME280`, che pubblica 3 property invece di 5, e con
+`INDOOR_SENSOR_BMP280`, con cui `begin()` lascia la telemetria disattivata e
+nessun publish apre una connessione nè segnala un guasto. Il test dichiara da
 sè le guardie di `Env.h`, `Indoor.h` e `Net.h`, che veri tirerebbero dentro
 credenziali, librerie dei sensori e `WiFiClientSecure`.
 
@@ -228,7 +230,7 @@ un handshake fallito e un nome di host troppo lungo.
 ## Cosa NON coprono
 
 Tutto ciò che richiede l'hardware: rendering del pannello, fetch HTTP reali,
-sensore (BME680 o BME280, compreso il controllo di `ctrl_hum` del BME280),
+sensore (BME680, BME280 o BMP280, compreso il controllo di `ctrl_hum` del BME280),
 radio, upload del firmware e del wallpaper con la scrittura della
 partizione ([`WallpaperStore.h`](../WallpaperStore.h)), il watchdog del loop reale, e
 per Tuya la rete, il TLS e la verifica del certificato. Non si compila su host
