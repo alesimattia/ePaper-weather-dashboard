@@ -154,44 +154,6 @@ namespace Weather
     }
 
     /**
-     * Esegue una GET HTTPS verso OpenWeatherMap e deserializza la risposta JSON
-     * applicando un DeserializationOption::Filter durante il parsing, così che
-     * dal JSON ricevuto vengano conservati in memoria solo i campi marcati
-     * `true` nel documento filter. Utile con One Call 3.0 (payload ampio:
-     * current + hourly*48 + daily*8). Ritorna true solo se HTTP 200 e parsing
-     * ok. Il certificato si verifica, perchè l'URL porta l'appid.
-     */
-    inline bool httpGetJsonFiltered(const String& url, JsonDocument& doc, const JsonDocument& filter)
-    {
-      Net::TlsClient client;
-      HTTPClient http;
-      if (!Net::beginHttps(http, client, url))
-      {
-        LOG("OWM", "http.begin() failed");
-        return false;
-      }
-      int code = http.GET();
-      esp_task_wdt_reset();
-      if (code != 200)
-      {
-        LOG("OWM", "fetch failed: http=%d", code);
-        Net::logTlsFailure("OWM", client, code);
-        http.end();
-        return false;
-      }
-      Net::BodyStream body(http.getStream());
-      DeserializationError err = deserializeJson(doc, body,
-                                                 DeserializationOption::Filter(filter));
-      http.end();
-      if (err)
-      {
-        LOG("OWM", "json parse error: %s", err.c_str());
-        return false;
-      }
-      return true;
-    }
-
-    /**
      * Copia una stringa JSON in un buffer C a lunghezza fissa, troncando se serve.
      */
     inline void copyStr(char* dst, size_t dstLen, const char* src)
@@ -230,7 +192,8 @@ namespace Weather
      *
      * URL: exclude=minutely,alerts (scarta ciò che non serve; daily rimane
      * perchè ne leggiamo morn/eve). Il Filter ArduinoJson sotto restringe
-     * ulteriormente i campi conservati in memoria.
+     * ulteriormente i campi conservati in memoria durante il parsing. Il
+     * certificato si verifica, perchè l'URL porta l'appid.
      *
      * Di ogni slot conserva il codice condizione e il giorno/notte, da cui
      * icons_weather.h ricava icona ed etichetta: il testo descrittivo di
@@ -260,7 +223,28 @@ namespace Weather
         return false;
       }
 
-      // Filtro campi: memorizza solo quelli effettivamente utilizzati.
+      // L'URL passa a beginHttps() come temporaneo: HTTPClient ne copia host e
+      // path, e la copia si libera prima dell'handshake.
+      Net::TlsClient client;
+      HTTPClient http;
+      if (!Net::beginHttps(http, client, url))
+      {
+        LOG("OWM", "http.begin() failed");
+        return false;
+      }
+      int code = http.GET();
+      esp_task_wdt_reset();
+      if (code != 200)
+      {
+        LOG("OWM", "fetch failed: http=%d", code);
+        Net::logTlsFailure("OWM", client, code);
+        http.end();
+        return false;
+      }
+
+      // Filtro campi: memorizza solo quelli effettivamente utilizzati. Si
+      // costruisce solo ora, a handshake concluso: il suo pool da 1 KB
+      // toglierebbe memoria al picco dell'heap, che è durante l'handshake.
       JsonDocument filter;
       filter["current"]["dt"]                   = true;
       filter["current"]["feels_like"]           = true;
@@ -281,7 +265,15 @@ namespace Weather
       filter["daily"][0]["feels_like"]["eve"]  = true;
 
       JsonDocument doc;
-      if (!httpGetJsonFiltered(url, doc, filter)) return false;
+      Net::BodyStream body(http.getStream());
+      DeserializationError err = deserializeJson(doc, body,
+                                                 DeserializationOption::Filter(filter));
+      http.end();
+      if (err)
+      {
+        LOG("OWM", "json parse error: %s", err.c_str());
+        return false;
+      }
 
       // slots[0] <- current
       JsonObjectConst cur = doc["current"].as<JsonObjectConst>();

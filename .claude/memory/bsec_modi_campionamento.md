@@ -48,8 +48,8 @@ Non verificabile: se `next_call` si calcola dall'istante della chiamata o su una
 
 ## Configurazione e stato
 
-- `Indoor::begin()` carica con `setConfig()` il blob `bme680_iaq_33v_300s_4d` della libreria (breakout alimentata a 3,3 V, ULP, storia di 4 giorni) **prima** di `restoreBsecState()`, come l'esempio Bosch `basic_config_state`. Il blob (1943 byte, `BSEC_MAX_PROPERTY_BLOB_SIZE`) sta a livello di namespace, `inline const`, non sullo stack di `begin()`. Senza `setConfig()` BSEC gira con una configurazione di default non dichiarata.
-- Uno stato salvato con un'altra configurazione viene rifiutato da `setState()` e la taratura riparte una volta.
+- `Indoor::begin()` carica con `bsec_set_configuration_m()` (API C, non `Bsec2::setConfig()`, vedi [[timing_chain]]) il blob `bme680_iaq_33v_300s_4d` della libreria (breakout alimentata a 3,3 V, ULP, storia di 4 giorni) **prima** di `restoreBsecState()`, come l'esempio Bosch `basic_config_state`. Il blob (1943 byte, `BSEC_MAX_PROPERTY_BLOB_SIZE`) sta a livello di namespace, `inline const`, non sullo stack di `begin()`. Senza `setConfig()` BSEC gira con una configurazione di default non dichiarata.
+- Uno stato salvato con un'altra configurazione viene rifiutato da `bsec_set_state_m()` e la taratura riparte una volta.
 - Lo stato si salva la prima volta che l'accuratezza IAQ arriva a 3 nel boot (flag `savedAtFullAccuracy`), poi ogni `BSEC_STATE_SAVE_INTERVAL_MS` con accuratezza almeno 1. L'esempio Bosch invece salva al primo campione qualunque sia l'accuratezza, poi ogni 360 minuti.
 - **Taratura di fondo** automatica: accuratezza 0 = stabilizzazione o run-in, 1 = esporre una volta ad aria buona (esterna) e cattiva (scatola con aria espirata), 2 = auto-trimming, 3 = tarato; circa 30 minuti per tipo d'aria (AN011 §5.3.2.1), di più in ULP dove 30 minuti sono 6 campioni. Un erase della flash cancella il namespace `bme680` e la taratura riparte.
 

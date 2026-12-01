@@ -333,16 +333,25 @@ namespace Calendar
       }
       http.addHeader("Content-Type", "application/x-www-form-urlencoded");
 
-      // Il refresh token Microsoft supera 1 KB: la capacità iniziale evita le
-      // riallocazioni mentre si compone il corpo.
+      // Capacità esatta, sommata dai pezzi: evita le riallocazioni mentre si
+      // compone il corpo senza riservare per tutti il massimo che serve al
+      // refresh token Microsoft, oltre 1 KB. Il corpo resta vivo durante
+      // l'handshake, che parte dentro POST().
+      const bool hasSecret = clientSecret && *clientSecret;
+      const bool hasScope  = scopeEncoded && *scopeEncoded;
+      const size_t length = strlen("client_id=") + strlen(clientId)
+                          + (hasSecret ? strlen("&client_secret=") + strlen(clientSecret) : 0)
+                          + strlen("&grant_type=refresh_token")
+                          + strlen("&refresh_token=") + strlen(refreshToken)
+                          + (hasScope ? strlen("&scope=") + strlen(scopeEncoded) : 0);
       String body;
-      body.reserve(2048);
+      body.reserve(length);
       body  = "client_id=";       body += clientId;
-      if (clientSecret && *clientSecret)
+      if (hasSecret)
         (body += "&client_secret=") += clientSecret;
       body += "&grant_type=refresh_token";
       body += "&refresh_token=";  body += refreshToken;
-      if (scopeEncoded && *scopeEncoded)
+      if (hasScope)
         (body += "&scope=") += scopeEncoded;
 
       int code = http.POST(body);
@@ -438,18 +447,22 @@ namespace Calendar
 
       Net::TlsClient client;
       HTTPClient http;
-      String url;
-      url.reserve(360);
-      url  = "https://graph.microsoft.com/v1.0/me/calendarView?startDateTime=";
-      url += nowIso;
-      url += "&endDateTime=";
-      url += horizonIso;
-      url += "&$top=";
-      url += (int)Calendar::Outlook::MAX_EVENTS;
-      url += "&$orderby=start/dateTime";
-      url += "&$select=subject,start,end,isAllDay,isCancelled";
+      // Blocco proprio dell'URL: HTTPClient ne copia host e path, e la String
+      // si libera prima dell'handshake, il picco dell'heap.
+      {
+        String url;
+        url.reserve(360);
+        url  = "https://graph.microsoft.com/v1.0/me/calendarView?startDateTime=";
+        url += nowIso;
+        url += "&endDateTime=";
+        url += horizonIso;
+        url += "&$top=";
+        url += (int)Calendar::Outlook::MAX_EVENTS;
+        url += "&$orderby=start/dateTime";
+        url += "&$select=subject,start,end,isAllDay,isCancelled";
 
-      if (!Net::beginHttps(http, client, url)) { LOG("Outlook", "events http.begin failed"); return false; }
+        if (!Net::beginHttps(http, client, url)) { LOG("Outlook", "events http.begin failed"); return false; }
+      }
       http.setAuthorizationType("Bearer");
       http.setAuthorization(cachedOutlookToken.c_str());
       http.addHeader("Prefer", "outlook.timezone=\"UTC\"");
@@ -575,24 +588,27 @@ namespace Calendar
 
       Net::TlsClient client;
       HTTPClient http;
+      // Blocco proprio di timeMin e dell'URL: HTTPClient ne copia host e path,
+      // e le String si liberano prima dell'handshake, il picco dell'heap.
+      {
+        // Percent-encode dei ':' del solo timeMin: applicato all'URL intero
+        // toglierebbe anche quello di "https:", e begin() non troverebbe più il
+        // protocollo.
+        String timeMin = nowIso;
+        timeMin.replace(":", "%3A");
 
-      // Percent-encode dei ':' del solo timeMin: applicato all'URL intero
-      // toglierebbe anche quello di "https:", e begin() non troverebbe più il
-      // protocollo.
-      String timeMin = nowIso;
-      timeMin.replace(":", "%3A");
+        String url;
+        url.reserve(360);
+        url  = "https://www.googleapis.com/calendar/v3/calendars/primary/events?maxResults=";
+        url += (int)Calendar::Google::MAX_EVENTS;
+        url += "&orderBy=startTime&singleEvents=true&timeMin=";
+        url += timeMin;
+        // Solo i campi usati: un evento con descrizione o partecipanti lunghi
+        // altrimenti esaurirebbe la memoria del parser a ogni tentativo.
+        url += "&fields=items(summary,start,end)";
 
-      String url;
-      url.reserve(360);
-      url  = "https://www.googleapis.com/calendar/v3/calendars/primary/events?maxResults=";
-      url += (int)Calendar::Google::MAX_EVENTS;
-      url += "&orderBy=startTime&singleEvents=true&timeMin=";
-      url += timeMin;
-      // Solo i campi usati: un evento con descrizione o partecipanti lunghi
-      // altrimenti esaurirebbe la memoria del parser a ogni tentativo.
-      url += "&fields=items(summary,start,end)";
-
-      if (!Net::beginHttps(http, client, url)) { LOG("Google", "events http.begin failed"); return false; }
+        if (!Net::beginHttps(http, client, url)) { LOG("Google", "events http.begin failed"); return false; }
+      }
       http.setAuthorizationType("Bearer");
       http.setAuthorization(cachedGoogleToken.c_str());
 

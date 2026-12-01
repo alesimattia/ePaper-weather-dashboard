@@ -63,9 +63,15 @@ namespace Net
 {
   namespace detail
   {
-    /** Sessioni riprese, in memoria statica: sopravvivono al light sleep e si
-     *  perdono al riavvio, quando la prima connessione fa l'handshake completo. */
-    inline TlsSessionCache<TLS_SESSION_SLOTS, TLS_SESSION_BYTES> sessions;
+    /**
+     * Sessioni riprese, nella RTC slow memory e non nella DRAM: i suoi 4 KB
+     * restano all'heap, che durante l'handshake verificato di OpenWeather ha
+     * pochi KB di margine. Sopravvivono al light sleep e si perdono al
+     * riavvio, quando la prima connessione fa l'handshake completo.
+     * RTC_DATA_ATTR e non RTC_NOINIT_ATTR: la cache non ha un costruttore che
+     * la azzeri, e solo .rtc.data viene ricaricata dall'immagine a ogni boot.
+     */
+    RTC_DATA_ATTR inline TlsSessionCache<TLS_SESSION_SLOTS, TLS_SESSION_BYTES> sessions;
   }
 
   /**
@@ -106,9 +112,10 @@ namespace Net
 
       // ssl_starttls_handshake() e non startTLS(), che non registra l'errore:
       // senza, lastError() non saprebbe dire perchè l'handshake è fallito.
-      // L'heap minimo si misura durante l'handshake perchè è lì il picco: i
-      // buffer mbedTLS si allocano dentro, e un handshake completo verificato
-      // ci aggiunge la catena del server e la verifica RSA.
+      // L'heap minimo si misura durante l'handshake perchè è lì il picco: ai
+      // buffer mbedTLS, già allocati da mbedtls_ssl_setup() nella connect()
+      // in plain start e vivi fino a end(), un handshake completo verificato
+      // aggiunge la catena del server, la verifica RSA e lo scambio di chiavi.
       heap_caps_monitor_local_minimum_free_size_start();
       const uint32_t startMs = millis();
       const int ret = ssl_starttls_handshake(sslclient.get());

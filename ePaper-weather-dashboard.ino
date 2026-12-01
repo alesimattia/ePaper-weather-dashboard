@@ -69,7 +69,7 @@
  * sonno di minuti). A 0 il driver non calcola nessun CRC e il percorso di
  * scrittura resta quello di prima.
  */
-#define DISPLAY_PARTIAL_REFRESH 1
+#define DISPLAY_PARTIAL_REFRESH 0 //ghosting on solum 9.7" panel :'(
 
 /**
  * SALTO DEL REFRESH A FRAME INVARIATO. 1 = se il frame è identico a quello

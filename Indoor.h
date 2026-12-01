@@ -18,7 +18,7 @@
  */
 // #define INDOOR_SENSOR_BME280
 #define INDOOR_SENSOR_BME680
-// #define INDOOR_SENSOR_BMP280
+//#define INDOOR_SENSOR_BMP280
 
 #if defined(INDOOR_SENSOR_BME680) + defined(INDOOR_SENSOR_BME280) + defined(INDOOR_SENSOR_BMP280) != 1
 #error "Indoor.h: definire uno e uno solo fra INDOOR_SENSOR_BME680, INDOOR_SENSOR_BME280 e INDOOR_SENSOR_BMP280"
@@ -33,6 +33,8 @@
 #ifdef INDOOR_SENSOR_BME680
 #include <bsec2.h>
 #include <Preferences.h>
+#include <memory>
+#include <new>
 #define INDOOR_TAG "BME680"
 #elif defined(INDOOR_SENSOR_BME280)
 #include <Adafruit_BME280.h>
@@ -68,8 +70,8 @@
 #else
 #define INDOOR_I2C_ADDR   0x77
 #endif
-#define INDOOR_SDA_PIN    21
-#define INDOOR_SCL_PIN    16
+#define INDOOR_SDA_PIN    17
+#define INDOOR_SCL_PIN    21
 
 /** Clock dell'I2C. Il limite reale non è quello dei datasheet ma quello del
  *  cablaggio (pull-up e capacità dei fili): il valore va preso dal clock
@@ -159,6 +161,33 @@ namespace Indoor
 
     inline Bsec2    bsec;
     inline uint32_t lastStateSaveMs  = 0;
+
+    /**
+     * Memoria dell'istanza BSEC, nella RTC slow memory e non nell'heap:
+     * begin() la passa a Bsec2 con allocateMemory(), altrimenti Bsec2 la
+     * allocherebbe con new e la terrebbe per sempre, togliendo 3,2 KB
+     * all'handshake TLS. Non inizializzata al boot perchè la inizializza
+     * bsec_init_m() dentro bsec.begin().
+     */
+    alignas(8) RTC_NOINIT_ATTR inline uint8_t bsecInstanceMem[BSEC_INSTANCE_SIZE];
+
+    /**
+     * Esegue una chiamata di configurazione o stato dell'API C di BSEC
+     * (bsec_set_configuration_m, bsec_set_state_m, bsec_get_state_m) con un
+     * work buffer allocato solo per la sua durata. I metodi equivalenti di
+     * Bsec2 usano un buffer statico da 4 KB che occuperebbe la DRAM per tutta
+     * la vita del firmware: senza chiamanti, il linker lo elimina. Usata da
+     * begin(), saveBsecState() e restoreBsecState(), mai durante un handshake.
+     * @return l'esito di BSEC, BSEC_E_CONFIG_INSUFFICIENTWORKBUFFER se l'heap
+     *         non ha il buffer.
+     */
+    template <typename Call>
+    inline bsec_library_return_t withWorkBuffer(Call call)
+    {
+      std::unique_ptr<uint8_t[]> work(new (std::nothrow) uint8_t[BSEC_MAX_WORKBUFFER_SIZE]);
+      if (!work) return BSEC_E_CONFIG_INSUFFICIENTWORKBUFFER;
+      return call(work.get(), (uint32_t)BSEC_MAX_WORKBUFFER_SIZE);
+    }
 
     /** Vero dopo il primo salvataggio dello stato ad accuratezza IAQ 3 in
      *  questo boot: evita di riscrivere la flash a ogni campione calibrato. */
@@ -353,9 +382,13 @@ namespace Indoor
     inline void saveBsecState()
     {
       uint8_t buf[BSEC_MAX_STATE_BLOB_SIZE];
-      if (!bsec.getState(buf))
+      const bsec_library_return_t esito = withWorkBuffer([&](uint8_t* work, uint32_t workSize) {
+        uint32_t serialized = 0;
+        return bsec_get_state_m(bsecInstanceMem, 0, buf, sizeof(buf), work, workSize, &serialized);
+      });
+      if (esito != BSEC_OK)
       {
-        LOG("BME680", "getState failed: %d", bsec.status);
+        LOG("BME680", "getState failed: %d (%s)", esito, descriviStatoBsec(esito));
         return;
       }
 
@@ -401,10 +434,13 @@ namespace Indoor
       prefs.getBytes(NVS_KEY_STATE, buf, BSEC_MAX_STATE_BLOB_SIZE);
       prefs.end();
 
-      if (bsec.setState(buf))
+      const bsec_library_return_t esito = withWorkBuffer([&](uint8_t* work, uint32_t workSize) {
+        return bsec_set_state_m(bsecInstanceMem, buf, sizeof(buf), work, workSize);
+      });
+      if (esito == BSEC_OK)
         LOG("BME680", "state restored (%u bytes)", (unsigned)BSEC_MAX_STATE_BLOB_SIZE);
       else
-        LOG("BME680", "setState failed: %d", bsec.status);
+        LOG("BME680", "setState failed: %d (%s)", esito, descriviStatoBsec(esito));
     }
 #endif
 
@@ -581,7 +617,8 @@ namespace Indoor
 
   /**
    * Inizializza Wire e avvia il sensore.
-   * BME680: avvia BSEC2, ripristina l'eventuale stato salvato in NVS e
+   * BME680: avvia BSEC2 con l'istanza nella RTC slow memory, ripristina
+   * l'eventuale stato salvato in NVS e
    * sottoscrive gli output in modalita' ULP (un sample ogni 300 s, coerente
    * col light sleep del ciclo main).
    * BME280 e BMP280: avviano la libreria Adafruit e la portano in forced mode.
@@ -616,6 +653,7 @@ namespace Indoor
 #endif
 
 #ifdef INDOOR_SENSOR_BME680
+    bsec.allocateMemory(bsecInstanceMem);
     if (!bsec.begin(addr, Wire)) {
       LOG("BME680", "init failed (bsec=%d, sensor=%d)",
           bsec.status, bsec.sensor.status);
@@ -624,9 +662,15 @@ namespace Indoor
 
     // La configurazione va prima dello stato, come nell'esempio Bosch
     // basic_config_state: lo stato si interpreta rispetto alla configurazione
-    // caricata. Se fallisce BSEC resta sulla configurazione di default.
-    if (!bsec.setConfig(BSEC_CONFIG_IAQ))
-      LOG("BME680", "setConfig failed: %d (%s)", bsec.status, detail::descriviStatoBsec(bsec.status));
+    // caricata. Se fallisce BSEC resta sulla configurazione di default. Come
+    // Bsec2::setConfig(), che qui non si usa per il suo buffer statico: a
+    // differenza del metodo non azzera le impostazioni del sensore, che però
+    // sono ancora quelle a zero del costruttore, perchè nessun run() è girato.
+    const bsec_library_return_t esito = withWorkBuffer([](uint8_t* work, uint32_t workSize) {
+      return bsec_set_configuration_m(bsecInstanceMem, BSEC_CONFIG_IAQ, sizeof(BSEC_CONFIG_IAQ), work, workSize);
+    });
+    if (esito != BSEC_OK)
+      LOG("BME680", "setConfig failed: %d (%s)", esito, descriviStatoBsec(esito));
 
     // Prima di sottoscrivere gli output: se esiste uno stato BSEC salvato
     // in NVS lo ricarichiamo, saltando così il warm-up IAQ. Uno stato salvato

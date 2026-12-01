@@ -24,9 +24,11 @@ i suoi limiti stanno in [[gxepd2_097c_driver]]; qui c'è il modo in cui lo si us
   cicli più il margine del poll: `CYCLE_S` è in secondi e `BSEC_MARGINE_POLL_MS` in ms, e mescolarli
   rende pieno ogni frame; c'è uno `static_assert`).
 - **Integrazione**: `Weather::renderFrame()` chiama `GxEPDFrame::render()` e logga l'esito;
-  `initDisplay()` nel `.ino` accende il differenziale e il salto del frame invariato; interruttore generale
-  `DISPLAY_PARTIAL_REFRESH`, a 0 il driver non calcola nessun CRC e il percorso di scrittura è quello
-  di sempre.
+  `initDisplay()` nel `.ino` passa al driver l'interruttore del differenziale e il salto del frame invariato;
+  interruttore generale `DISPLAY_PARTIAL_REFRESH`, **oggi a 0 per scelta dell'utente**: ogni frame che cambia
+  è un refresh pieno (~24 s; l'orario del meteo cambia a ogni fetch OWM, quindi almeno uno ogni 10 minuti
+  in fascia), il driver non calcola nessun CRC, il controller va in deep sleep a ogni `hibernate()` perchè
+  non c'è riferimento. Il meccanismo resta nel codice e nei test (`test_partial` gira con 0 e 1).
 - **Esempio sul vetro**: `GxEPD2_SOLUM_ESL/examples/097c/differential_check`.
 
 ## Come funziona
