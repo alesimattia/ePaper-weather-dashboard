@@ -61,7 +61,7 @@ $falliti = 0
 
 foreach ($caso in @('test_timings', 'test_scheduler', 'test_routefinder', 'test_cinemastore', 'test_tuya', 'test_tuya:/DTUYA_REQUEST_ACK=0', 'test_tuya:/DINDOOR_SENSOR_BME280', 'test_tuya:/DINDOOR_SENSOR_BMP280', 'test_partial', 'test_partial:/DDISPLAY_PARTIAL_REFRESH=1', 'test_framecrc', 'test_showimage', 'test_tlscache'))
 {
-	# Un caso è "nome" oppure "nome:opzioni del compilatore": test_tuya gira quattro volte, con e senza la conferma del cloud, col payload del BME280 e con la telemetria disattivata del BMP280, e test_partial con l'interruttore del differenziale spento e acceso.
+	# Un caso è "nome" oppure "nome:opzioni del compilatore": test_tuya gira quattro volte, con e senza la conferma del cloud, col BME280 e il BMP280, che mandano 0 per le grandezze che non misurano, e test_partial con l'interruttore del differenziale spento e acceso.
 	$nome, $extra = $caso -split ':', 2
 	Write-Host "── $caso ─────────────────────────────────────────────────────"
 

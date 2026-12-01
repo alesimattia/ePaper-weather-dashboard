@@ -184,9 +184,9 @@ risposta arrivata a radio spenta fa registrare a Tuya un Offline `client_closed`
 log; il SUBACK si controlla per packet id e return code (0x80 = rifiutato, senza
 attendere la conferma e senza bloccare la telemetria). Gira quattro volte: con
 `TUYA_REQUEST_ACK` a 1 e a 0, perchè i due rami hanno sequenze diverse, con
-`INDOOR_SENSOR_BME280`, che pubblica 3 property invece di 5, e con
-`INDOOR_SENSOR_BMP280`, con cui `begin()` lascia la telemetria disattivata e
-nessun publish apre una connessione nè segnala un guasto. Il test dichiara da
+`INDOOR_SENSOR_BME280` e `INDOOR_SENSOR_BMP280`, che pubblicano sempre le 5
+property con 0 per le grandezze che non misurano (IAQ e accuratezza, col BMP280
+anche l'umidità). Il test dichiara da
 sè le guardie di `Env.h`, `Indoor.h` e `Net.h`, che veri tirerebbero dentro
 credenziali, librerie dei sensori e `WiFiClientSecure`.
 

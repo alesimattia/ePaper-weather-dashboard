@@ -1,17 +1,18 @@
 ---
 name: Modulo Tuya (TuyaLink su MQTT)
-description: Tuya.h pubblica il sensore Indoor (5 property col BME680, 3 senza IAQ col BME280, disattivato col BMP280) su TuyaLink con un client MQTT minimale su esp-tls; INVARIANTE dell'offline: connessione aperta dopo il PUBACK, mai DISCONNECT nè PINGREQ, keepalive 1200, rilascio solo a radio spenta in ogni punto che la spegne (wifiOff e Maintenance::chiudi); conferma del cloud solo nei primi publish dopo il boot; formato accettato, device model, catena TLS, Device Logs, task dello scheduler, badge TUYA ERR
+description: Tuya.h pubblica il sensore Indoor con qualunque sensore, sempre 5 property con 0 per quelle che il sensore non misura (IAQ/acc col BME280, anche RH col BMP280), su TuyaLink con un client MQTT minimale su esp-tls; INVARIANTE dell'offline: connessione aperta dopo il PUBACK, mai DISCONNECT nè PINGREQ, keepalive 1200, rilascio solo a radio spenta in ogni punto che la spegne (wifiOff e Maintenance::chiudi); conferma del cloud solo nei primi publish dopo il boot; formato accettato, device model, catena TLS, Device Logs, task dello scheduler, badge TUYA ERR
 type: project
 ---
 
 `Tuya.h` (header-only, namespace `Tuya` + `Tuya::detail`) pubblica le cinque
-grandezze di `Indoor::sample()` sul cloud Tuya via **TuyaLink** (col BME280,
-`#ifdef INDOOR_SENSOR_BME680` spento, `buildPayload()` e il log "publish ok"
-hanno solo T, RH e P: `iaq_value` e `iaq_acc` restano nel device model senza
-aggiornarsi; test `test_tuya:-DINDOOR_SENSOR_BME280`; col BMP280, senza umidità, `begin()`
-lascia `enabled` falso come senza credenziali, `buildPayload()` ritorna false e nessun publish
-apre una connessione nè accende il badge; test `test_tuya:-DINDOOR_SENSOR_BMP280`, che si
-ferma dopo le funzioni pure; lo stub di `Sample` tiene tutti i campi), il canale MQTT
+grandezze di `Indoor::sample()` sul cloud Tuya via **TuyaLink**. `buildPayload()` ha un
+solo formato a 5 property: locali `humidity` (0 con `INDOOR_SENSOR_BMP280`), `iaq` e
+`iaqAccuracy` (0 senza `INDOOR_SENSOR_BME680`); il log "publish ok" resta per sensore e
+stampa solo le grandezze misurate. Test `test_tuya` con `-DINDOOR_SENSOR_BME280` e
+`-DINDOOR_SENSOR_BMP280`, suite intera: lo stub di `Sample` tiene tutti i campi con valori non
+nulli, quindi il confronto del payload prova che escono gli 0. REGOLE DELL'UTENTE: i dati vanno
+a Tuya con qualunque sensore collegato (mai disattivare la telemetria per un sensore con meno
+grandezze) e le grandezze che il sensore non misura si inviano con valore 0, mai omesse. Il canale MQTT
 che Tuya offre per hardware non suo. Il dispositivo si associa all'app Android
 Smart Life scansionando il QR code generato dalla console; il firmware non fa
 nessun pairing.
@@ -191,7 +192,7 @@ property, `code`, `abilityId`, `accessMode` e `typeSpec` (tipo, min, max, step, 
 ## Payload e device model
 
 ```json
-{"msgId":"7","time":1757246400,"data":{"temp_value":{"value":23.4},"hum_value":{"value":47},"press_value":{"value":1013},"iaq_value":{"value":48},"iaq_acc":{"value":2}},"sys":{"ack":1}}
+{"msgId":"7","time":1757246400,"data":{"temp_value":{"value":234},"hum_value":{"value":47},"press_value":{"value":1013},"iaq_value":{"value":48},"iaq_acc":{"value":2}},"sys":{"ack":1}}
 ```
 
 - **`data` vuole oggetti con `value`**, non il valore piatto (il componente ESPHome
@@ -212,20 +213,27 @@ property, `code`, `abilityId`, `accessMode` e `typeSpec` (tipo, min, max, step, 
 
 | Campo di Sample | Tipo C | Identifier | Tipo nel modello | Range |
 |---|---|---|---|---|
-| `temperature` | `float` | `temp_value` | `float`, step 1.0 | -25..60 °C |
+| `temperature` | `float` | `temp_value` | `value`, scale 1, step 1 | **-2500..6000** (= -25,0..60,0 °C, vedi sotto) |
 | `humidity` | `uint8_t` | `hum_value` | `value`, scale 0, step 1 | 0..100 % |
 | `pressure` | `uint16_t` | `press_value` | `value`, scale 0, step 1 | 0..1500 mBar |
 | `iaq` | `uint16_t` | `iaq_value` | `value`, scale 0, step 1 | 0..500 |
 | `iaqAccuracy` | `uint8_t` | `iaq_acc` | `value`, scale 0, step 1 | 0..5 |
 
-Il cloud accetta `22.5` su `temp_value` malgrado lo step 1.0. Il catalogo dei tipi della
-console elenca nove tipi senza Float (value, string, date, boolean, enum, raw, struct,
-array, fault) e l'SDK dell'app TuyaLink mappa sui DP solo value, string, date, bool,
-enum, bitmap, array, struct; la Cloud API invece definisce `float` e `double`. Per un
-decimale la forma portabile è Value con scale 1 e valore intero già scalato (23,4
-diventa 234, a cura del dispositivo); il firmware non la usa perchè il modello ha il
-`float`. La scale va tenuta a zero sulle quattro Value: una scale diversa scala il valore
-nell'app senza che niente segnali l'errore.
+**Niente property Float**: con `temp_value` Float il cloud accetta il report (`code` 0) ma
+l'app non mostra il DP (verificato: le quattro Value comparivano, la temperatura no). Il
+catalogo dei tipi della console elenca nove tipi senza Float (value, string, date, boolean,
+enum, raw, struct, array, fault) e l'SDK dell'app TuyaLink mappa sui DP solo value, string,
+date, bool, enum, bitmap, array, struct. Quindi `temp_value` è Value con scale 1 e il
+firmware manda i decimi interi (`toTenths()` in `Tuya.h`: 23,4 °C -> 234, NaN -> 0). La
+scale va tenuta a 1 sulla temperatura e a 0 sulle altre quattro: una scale diversa scala il
+valore nell'app senza che niente segnali l'errore.
+
+**Limiti di una Value con scale > 0 moltiplicati per 10^scale una volta in più** (misurato
+con `thing/model/get` e report con sys.ack): il cloud controlla il valore ricevuto
+contro min/max divisi per 10^scale, ma lo mostra diviso per 10^scale. Con `temp_value`
+-250..600 scale 1: 236 rifiutato (2006, `data value illegal`, `partialFailure`: le altre
+property passano), 23.8 accettato ma mostrato 2.38 °C. Con -2500..6000 scale 1: 236
+accettato e mostrato 23.60 °C. Quindi in console min/max = intervallo in decimi x 10.
 
 ## Il fallimento silenzioso, e come si diagnostica
 

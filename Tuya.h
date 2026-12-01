@@ -22,9 +22,10 @@
 /**
  * Modulo header-only di telemetria verso il cloud Tuya, protocollo TuyaLink.
  *
- * Pubblica le grandezze del sensore lette da Indoor.h (cinque col BME680, le
- * tre senza IAQ col BME280; col BMP280, che non misura l'umidità, la
- * telemetria resta disattivata) su un unico topic MQTT, così che il dispositivo,
+ * Pubblica le grandezze del sensore lette da Indoor.h su un unico topic MQTT,
+ * sempre con le cinque property del device model e 0 per quelle che il
+ * sensore montato non misura (IAQ e accuratezza col BME280, anche l'umidità
+ * col BMP280), così che il dispositivo,
  * una volta associato con il QR code generato dalla console Tuya, mostri i
  * dati nell'app Android Smart Life.
  *
@@ -108,15 +109,15 @@
 
 /**
  * Identifier delle properties nel device model della console, uno per campo di
- * Indoor::Sample. Nessun moltiplicatore: il tipo di ogni property rispecchia
- * quello del campo, quindi il valore si trasmette così com'è.
+ * Indoor::Sample. Sono tutte Value, perchè l'app Tuya non mostra le property
+ * Float. La temperatura ha scale 1 e viaggia in decimi di grado (23,4 °C
+ * diventa 234), perchè il decimale è significativo; le altre quattro hanno
+ * scale 0 perchè sono già intere nel firmware e si trasmettono così come sono.
  *
- * La corrispondenza da mantenere è fra tipo in console e tipo in Sample: la
- * temperatura è Float perchè il decimale è significativo, le altre quattro
- * sono Value con scale 0 perchè sono già intere nel firmware. Se una property
- * in console avesse una scale diversa da zero il valore apparirebbe scalato
- * nell'app senza che niente segnali l'errore, perchè il PUBACK conferma la
- * consegna MQTT e non l'accettazione del valore.
+ * La corrispondenza da mantenere è fra scale in console e moltiplicatore del
+ * firmware: con una scale diversa il valore apparirebbe scalato nell'app
+ * senza che niente segnali l'errore, perchè il PUBACK conferma la consegna
+ * MQTT e non l'accettazione del valore.
  */
 #ifndef TUYA_DP_TEMPERATURE
 #define TUYA_DP_TEMPERATURE "temp_value"
@@ -130,7 +131,7 @@
 #define TUYA_DP_PRESSURE "press_value"
 #endif
 
-/** IAQ e accuratezza esistono solo col BME680: col BME280 non si pubblicano. */
+/** IAQ e accuratezza esistono solo col BME680: col BME280 e col BMP280 si pubblicano a 0. */
 #ifndef TUYA_DP_IAQ
 #define TUYA_DP_IAQ "iaq_value"
 #endif
@@ -263,12 +264,13 @@ namespace Tuya
     inline uint8_t rxBody[384];
 
     /**
-     * Tiene un eventuale NaN fuori dal payload: BSEC può produrlo e "nan" non
-     * è un numero JSON, quindi il messaggio verrebbe scartato per intero.
+     * Temperatura in decimi di grado per la property Value con scale 1, che
+     * l'app riporta in gradi. Un NaN, che BSEC può produrre, diventa 0:
+     * lroundf() su NaN ha comportamento indefinito. Usata da buildPayload().
      */
-    inline float toFloatDp(float value)
+    inline long toTenths(float value)
     {
-      return isnan(value) ? 0.0f : value;
+      return isnan(value) ? 0L : lroundf(value * 10.0f);
     }
 
     /**
@@ -370,52 +372,44 @@ namespace Tuya
      */
     inline bool buildPayload(const Indoor::Sample& s, unsigned long ts, bool withAck)
     {
-#ifdef INDOOR_SENSOR_BMP280
-      // Col BMP280 begin() lascia la telemetria disattivata e runPublish() non
-      // arriva qui: senza umidità non c'è un report da comporre.
-      (void)s; (void)ts; (void)withAck;
-      return false;
-#else
       const unsigned long ageSec   = (millis() - s.lastUpdateMs) / 1000UL;
       const unsigned long sampleTs = (ageSec < ts) ? (ts - ageSec) : ts;
 
       /**
-       * La temperatura esce con un decimale perchè la sua property è Float:
-       * %.1f lo emette anche sui valori tondi, e un float senza parte
-       * decimale è la forma che le piattaforme TSL rifiutano. Le altre sono
-       * già intere in Sample e vanno come interi. Col BME280 mancano IAQ e
-       * accuratezza: il report ha solo le tre property del sensore.
+       * La temperatura esce intera in decimi di grado, perchè la sua property
+       * è Value con scale 1. Le altre sono già intere in Sample e vanno così
+       * come sono. Il report ha sempre le
+       * cinque property: quelle che il sensore non misura valgono 0, cioè IAQ
+       * e accuratezza col BME280 e anche l'umidità col BMP280.
        */
-#ifdef INDOOR_SENSOR_BME680
-      int n = snprintf(payload, sizeof(payload),
-                       "{\"msgId\":\"%lu\",\"time\":%lu,\"data\":{"
-                       "\"%s\":{\"value\":%.1f},"
-                       "\"%s\":{\"value\":%u},"
-                       "\"%s\":{\"value\":%u},"
-                       "\"%s\":{\"value\":%u},"
-                       "\"%s\":{\"value\":%u}}%s}",
-                       (unsigned long)++msgSeq, sampleTs,
-                       TUYA_DP_TEMPERATURE,  toFloatDp(s.temperature),
-                       TUYA_DP_HUMIDITY,     (unsigned)s.humidity,
-                       TUYA_DP_PRESSURE,     (unsigned)s.pressure,
-                       TUYA_DP_IAQ,          (unsigned)s.iaq,
-                       TUYA_DP_IAQ_ACCURACY, (unsigned)s.iaqAccuracy,
-                       withAck ? TUYA_SYS_ACK_FIELD : "");
+#ifdef INDOOR_SENSOR_BMP280
+      const unsigned humidity = 0;
 #else
+      const unsigned humidity = s.humidity;
+#endif
+#ifdef INDOOR_SENSOR_BME680
+      const unsigned iaq         = s.iaq;
+      const unsigned iaqAccuracy = s.iaqAccuracy;
+#else
+      const unsigned iaq         = 0;
+      const unsigned iaqAccuracy = 0;
+#endif
       int n = snprintf(payload, sizeof(payload),
                        "{\"msgId\":\"%lu\",\"time\":%lu,\"data\":{"
-                       "\"%s\":{\"value\":%.1f},"
+                       "\"%s\":{\"value\":%ld},"
+                       "\"%s\":{\"value\":%u},"
+                       "\"%s\":{\"value\":%u},"
                        "\"%s\":{\"value\":%u},"
                        "\"%s\":{\"value\":%u}}%s}",
                        (unsigned long)++msgSeq, sampleTs,
-                       TUYA_DP_TEMPERATURE,  toFloatDp(s.temperature),
-                       TUYA_DP_HUMIDITY,     (unsigned)s.humidity,
+                       TUYA_DP_TEMPERATURE,  toTenths(s.temperature),
+                       TUYA_DP_HUMIDITY,     humidity,
                        TUYA_DP_PRESSURE,     (unsigned)s.pressure,
+                       TUYA_DP_IAQ,          iaq,
+                       TUYA_DP_IAQ_ACCURACY, iaqAccuracy,
                        withAck ? TUYA_SYS_ACK_FIELD : "");
-#endif
 
       return n > 0 && (size_t)n < sizeof(payload);
-#endif
     }
 
     // -----------------------------------------------------------------------
@@ -848,8 +842,7 @@ namespace Tuya
    * Disattiva il modulo quando Env.h non contiene credenziali vere. Il caso è
    * concreto e non teorico: build.ps1 rigenera Env.h dal template quando
    * manca, e senza questo controllo il firmware spenderebbe un handshake TLS a
-   * ogni slot su un dispositivo non configurato. Lo disattiva anche col
-   * BMP280, per cui la telemetria non è prevista.
+   * ogni slot su un dispositivo non configurato.
    */
   inline void begin()
   {
@@ -862,15 +855,13 @@ namespace Tuya
     failedLast = false;
     msgSeq     = 0;
 
-#ifdef INDOOR_SENSOR_BMP280
-    enabled = false;
-    LOG("Tuya", "BMP280 senza umidità: telemetria disattivata");
-#else
     enabled = Net::isCredentialSet(TUYA_DEVICE_ID) && Net::isCredentialSet(TUYA_DEVICE_SECRET);
+
     if (!enabled)
+    {
       LOG("Tuya", "credenziali assenti in Env.h: telemetria disattivata");
-#endif
-    if (!enabled) return;
+      return;
+    }
 
     if (!parseBrokerUri(TUYA_MQTT_URI))
     {
@@ -912,7 +903,7 @@ namespace Tuya
    *
    * I due controlli non stanno in runPublish() di proposito, perchè entrambe
    * le condizioni si avverano da sè poco dopo il boot: col BME680 BSEC in ULP
-   * produce il primo output dopo qualche minuto (col BME280 il primo campione
+   * produce il primo output dopo qualche minuto (col BME280 e col BMP280 il primo campione
    * arriva al primo ciclo), e l'orologio si sincronizza alla prima
    * wifiOn(), che nella finestra di manutenzione non viene chiamata. Senza
    * questa guardia il primo giro segnalerebbe un guasto Tuya che è solo un
@@ -1081,6 +1072,8 @@ namespace Tuya
 #elif defined(INDOOR_SENSOR_BME280)
       LOG("Tuya", "publish ok: T=%.1f RH=%u P=%u",
           s.temperature, (unsigned)s.humidity, (unsigned)s.pressure);
+#else
+      LOG("Tuya", "publish ok: T=%.1f P=%u", s.temperature, (unsigned)s.pressure);
 #endif
       LOG("Tuya", "connessione tenuta aperta fino allo spegnimento della radio, heap libero %u",
           (unsigned)ESP.getFreeHeap());

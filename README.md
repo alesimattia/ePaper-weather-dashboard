@@ -752,7 +752,8 @@ Nessuno dei due ha una scadenza propria, quindi non registra l'hook
 nessun risveglio fino all'apertura della fascia, e niente NVS. La libreria Adafruit
 non segnala gli errori I2C, e su un bus guasto restituisce byte non letti: `poll()`
 scarta ogni lettura fuori dal range operativo del datasheet (-40..85 °C,
-300..1100 hPa) e lascia scadere il campione invece di mostrare un valore inventato.
+0..100 %RH dove c'è l'umidità, 300..1100 hPa) e lascia scadere il campione invece di
+mostrare un valore inventato. Lo stesso controllo vale per le uscite di BSEC col BME680.
 Il campione scade dopo `INDOOR_SAMPLE_MAX_AGE_MS`, cioè 1,5 periodi, alla seconda
 lettura persa: una lettura persa si tollera con ogni sensore, perchè col ciclo
 interno di BME280 e BMP280 le letture distano esattamente `CYCLE_S`, mentre col BME680 il poll
@@ -780,9 +781,9 @@ e, senza sensore, il firmware prosegue come sopra.
 
 ### Tuya (`Tuya.h`)
 
-Pubblica le grandezze di `Indoor::sample()` (cinque col BME680, le tre senza IAQ
-col BME280; col BMP280, che non misura l'umidità, `begin()` lascia la telemetria
-disattivata come senza credenziali) sul cloud Tuya con
+Pubblica le grandezze di `Indoor::sample()` sul cloud Tuya, sempre con le cinque
+property e 0 per quelle che il sensore montato non misura (IAQ e accuratezza col
+BME280, anche l'umidità col BMP280), con
 **TuyaLink**, il canale MQTT che Tuya offre per hardware non suo, così che i
 dati compaiano nell'app Android **Smart Life**. Il dispositivo si associa
 scansionando il QR code generato dalla console: il firmware non fa nessun
@@ -838,9 +839,9 @@ l'autenticazione firma un timestamp Unix, quindi senza SNTP il publish viene sal
 senza ritentare.
 
 **Il PUBACK conferma la consegna MQTT, non l'accettazione dei valori.** Con un
-identifier fuori dal device model o una `scale` diversa da zero su una property intera
-(il firmware non applica moltiplicatori: la temperatura è Float, le altre quattro sono
-Value con scale 0) il publish riesce e i valori non compaiono o appaiono scalati
+identifier fuori dal device model o una `scale` diversa da quella del firmware (tutte
+Value: 1 sulla temperatura, che viaggia in decimi di grado perchè l'app non mostra le
+property Float, 0 sulle altre quattro) il publish riesce e i valori non compaiono o appaiono scalati
 nell'app. Si verifica in **Device Debugging** sulla console, oppure con
 `TUYA_REQUEST_ACK` a 1 (macro di `Tuya.h`, a 0 di default, che il `.ino` imposta a 1),
 che aggiunge il campo `sys.ack`, sottoscrive il topic di risposta e logga il codice del

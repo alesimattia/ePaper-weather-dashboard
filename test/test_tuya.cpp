@@ -17,8 +17,8 @@
  * Non si verifica la rete nè il TLS: quelli si provano solo sul dispositivo.
  *
  * Il test gira con TUYA_REQUEST_ACK a 1 (come il .ino) e a 0, perchè i due
- * rami hanno sequenze di pacchetti diverse, poi col payload a tre property del
- * BME280 e con la telemetria disattivata del BMP280.
+ * rami hanno sequenze di pacchetti diverse, poi col BME280 e col BMP280, che
+ * pubblicano a 0 le grandezze che non misurano.
  */
 #ifdef _MSC_VER
 #define _CRT_SECURE_NO_WARNINGS
@@ -69,11 +69,11 @@ static EspFinto ESP;
 #define TUYA_DEVICE_SECRET "testsecret_0123456"
 
 #define INDOOR_H
-// Sensore selezionato come in Indoor.h: di default il BME680 (5 property),
-// con -DINDOOR_SENSOR_BME280 il ramo a 3 e con -DINDOOR_SENSOR_BMP280 la
-// telemetria disattivata. La struct dello stub tiene tutti i campi in ogni
-// caso: IAQ e umidità che Tuya.h non legge restano inutilizzati, e un loro uso
-// fuori dal ramo giusto lo ferma la build del firmware, con la struct vera.
+// Sensore selezionato come in Indoor.h: di default il BME680, con
+// -DINDOOR_SENSOR_BME280 IAQ e accuratezza a 0, con -DINDOOR_SENSOR_BMP280
+// anche l'umidità. La struct dello stub tiene tutti i campi, con valori non
+// nulli, in ogni caso: il confronto del payload prova che Tuya.h manda 0 e
+// non il campo per le grandezze che il sensore non misura.
 #if !defined(INDOOR_SENSOR_BME280) && !defined(INDOOR_SENSOR_BMP280)
 #define INDOOR_SENSOR_BME680
 #endif
@@ -327,24 +327,6 @@ int main()
     ok(!Tuya::detail::parseBrokerUri("mqtts://host:0"), "parseBrokerUri: porta 0 è rifiutata");
   }
 
-#ifdef INDOOR_SENSOR_BMP280
-  // --- BMP280: telemetria disattivata --------------------------------------
-  // Le credenziali dello stub sono valide, il campione pure e l'orologio è
-  // sincronizzato: l'unica ragione del no è il sensore. Il resto della suite
-  // pubblica, quindi qui si ferma.
-  {
-    std::printf("\n-- BMP280\n");
-    prepare(Scenario());
-    ok(!Tuya::detail::enabled, "begin() lascia il modulo disattivato");
-    ok(!Tuya::readyToPublish(), "readyToPublish è falso con campione valido e orologio sincronizzato");
-    ok(!Tuya::runPublish() && g_broker.created == 0 && g_broker.written.empty(),
-       "runPublish non apre nessuna connessione e non scrive niente");
-    ok(!Tuya::hasFailed(), "la telemetria disattivata non è un guasto da mostrare");
-  }
-  std::printf("\n%s\n", falliti ? "CI SONO FALLIMENTI" : "tutti i controlli superati");
-  return falliti ? 1 : 0;
-#endif
-
   // --- percorso nominale ---------------------------------------------------
   {
     std::printf("\n-- percorso nominale\n");
@@ -397,19 +379,22 @@ int main()
     ok(id == (TUYA_REQUEST_ACK ? 2 : 1), "PUBLISH: packet id non nullo e coerente con la sessione");
     const std::string payload((const char*)&publish.body[o + 2], publish.body.size() - o - 2);
 
-    // Le property IAQ ci sono solo col BME680. La scelta sta fuori dalla
-    // chiamata: snprintf può essere una macro, e una direttiva fra i suoi
-    // argomenti non è portabile.
-#ifdef INDOOR_SENSOR_BME680
-    const char* iaq = ",\"iaq_value\":{\"value\":50},\"iaq_acc\":{\"value\":1}";
+    // Le cinque property ci sono sempre: IAQ e accuratezza valgono 0 senza
+    // BME680, l'umidità vale 0 col BMP280. La scelta sta fuori dalla chiamata:
+    // snprintf può essere una macro, e una direttiva fra i suoi argomenti non
+    // è portabile.
+#if defined(INDOOR_SENSOR_BME680)
+    const unsigned hum = 45, iaq = 50, acc = 1;
+#elif defined(INDOOR_SENSOR_BME280)
+    const unsigned hum = 45, iaq = 0, acc = 0;
 #else
-    const char* iaq = "";
+    const unsigned hum = 0, iaq = 0, acc = 0;
 #endif
     char expected[400];
     std::snprintf(expected, sizeof(expected),
-                  "{\"msgId\":\"1\",\"time\":%lu,\"data\":{\"temp_value\":{\"value\":22.5},\"hum_value\":{\"value\":45},"
-                  "\"press_value\":{\"value\":1013}%s}%s}",
-                  ts, iaq, TUYA_REQUEST_ACK ? ",\"sys\":{\"ack\":1}" : "");
+                  "{\"msgId\":\"1\",\"time\":%lu,\"data\":{\"temp_value\":{\"value\":225},\"hum_value\":{\"value\":%u},"
+                  "\"press_value\":{\"value\":1013},\"iaq_value\":{\"value\":%u},\"iaq_acc\":{\"value\":%u}}%s}",
+                  ts, hum, iaq, acc, TUYA_REQUEST_ACK ? ",\"sys\":{\"ack\":1}" : "");
     ok(payload == expected, "PUBLISH: payload identico a quello che il cloud ha accettato");
 
 #if TUYA_REQUEST_ACK

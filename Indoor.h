@@ -294,35 +294,56 @@ namespace Indoor
      * elaborato. Le uscite si leggono per riferimento con getOutputs() dopo
      * bsec.run(), invece che dalla callback della libreria, che riceve per
      * valore sia le uscite sia l'intero Bsec2.
+     * Come per BME280 e BMP280 scarta il campione intero se temperatura,
+     * umidità o pressione stanno fuori dal range operativo del datasheet
+     * (-40..85 °C, 0..100 %RH, 300..1100 hPa), così un valore impossibile non
+     * arriva nè al display nè a Tuya. Umidità e pressione come negazione
+     * dell'intervallo valido scartano anche un NaN.
+     * @return false se il campione è stato scartato.
      */
-    inline void applyOutputs(const bsecOutputs& outputs)
+    inline bool applyOutputs(const bsecOutputs& outputs)
     {
+      Sample s = current;
+      float t = NAN, h = NAN, p = NAN;
       for (uint8_t i = 0; i < outputs.nOutputs; i++)
       {
         const bsecData& out = outputs.output[i];
         switch (out.sensor_id)
         {
           case BSEC_OUTPUT_IAQ:
-            current.iaq         = (uint16_t)toRounded(out.signal);
-            current.iaqAccuracy = out.accuracy;
+            s.iaq         = (uint16_t)toRounded(out.signal);
+            s.iaqAccuracy = out.accuracy;
             break;
           case BSEC_OUTPUT_SENSOR_HEAT_COMPENSATED_TEMPERATURE:
-            current.temperature = out.signal;
+            t = out.signal;
             break;
           case BSEC_OUTPUT_SENSOR_HEAT_COMPENSATED_HUMIDITY:
-            current.humidity = (uint8_t)toRounded(out.signal);
+            h = out.signal;
             break;
           case BSEC_OUTPUT_RAW_PRESSURE:
-            // Pa -> mBar, numericamente identici agli hPa.
-            current.pressure = (uint16_t)toRounded(out.signal / 100.0f);
+            // Già in hPa, numericamente identici ai mBar: la libreria bsec2
+            // converte da Pa prima di passarla a BSEC (Bsec2::run()).
+            p = out.signal;
             break;
           default:
             break;
         }
       }
 
-      current.valid        = true;
-      current.lastUpdateMs = millis();
+      if (isnan(t) || t < -40.0f || t > 85.0f || !(h >= 0.0f && h <= 100.0f) ||
+          !(p >= 300.0f && p <= 1100.0f))
+      {
+        LOG("BME680", "lettura fallita: T=%.1f RH=%.1f P=%.1f", t, h, p);
+        return false;
+      }
+
+      s.temperature  = t;
+      s.humidity     = (uint8_t)toRounded(h);
+      s.pressure     = (uint16_t)toRounded(p);
+      s.valid        = true;
+      s.lastUpdateMs = millis();
+      current = s;
+      return true;
     }
 
     /**
@@ -716,7 +737,11 @@ namespace Indoor
       return;
     }
     lastOutputTimestampNs = outputs->output[0].time_stamp;
-    applyOutputs(*outputs);
+    if (!applyOutputs(*outputs))
+    {
+      expireIfStale();
+      return;
+    }
 
     LOGV("BME680", "T=%.1fC RH=%u%% P=%umBar IAQ=%u acc=%u",
          current.temperature, (unsigned)current.humidity,
@@ -774,19 +799,21 @@ namespace Indoor
     // il buffer non riempito, con in testa l'indirizzo del registro, e la
     // temperatura che ne esce supera di molto gli 85 °C. Il range operativo
     // del datasheet scarta la lettura invece di mostrare un valore inventato.
-    // La pressione si scrive come negazione dell'intervallo valido, così anche
-    // un NaN viene scartato: ogni confronto con NaN è falso.
+    // Umidità e pressione si scrivono come negazione dell'intervallo valido,
+    // così anche un NaN viene scartato: ogni confronto con NaN è falso.
     const float t = bme.takeForcedMeasurement() ? bme.readTemperature() : NAN;
+    const float h = bme.readHumidity();
     const float p = bme.readPressure() / 100.0f;   // Pa -> mBar (= hPa)
-    if (isnan(t) || t < -40.0f || t > 85.0f || !(p >= 300.0f && p <= 1100.0f))
+    if (isnan(t) || t < -40.0f || t > 85.0f || !(h >= 0.0f && h <= 100.0f) ||
+        !(p >= 300.0f && p <= 1100.0f))
     {
-      LOG("BME280", "lettura fallita: T=%.1f P=%.1f", t, p);
+      LOG("BME280", "lettura fallita: T=%.1f RH=%.1f P=%.1f", t, h, p);
       expireIfStale();
       return;
     }
 
     current.temperature  = t;
-    current.humidity     = (uint8_t)toRounded(bme.readHumidity());   // la libreria la limita a 0..100
+    current.humidity     = (uint8_t)toRounded(h);
     current.pressure     = (uint16_t)toRounded(p);
     current.valid        = true;
     current.lastUpdateMs = millis();

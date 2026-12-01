@@ -1,6 +1,6 @@
 ---
 name: Sensore Indoor (BME680, BME280 o BMP280) - selezione, precisione e tipi
-description: un #define in Indoor.h sceglie BME680 (BSEC), BME280 o BMP280 (Adafruit forced); cosa si spegne col BME280 e col BMP280 (umidità: campo, riga del riquadro, Tuya) e come; guasto I2C silenzioso di Adafruit, controllo di range con pressione NaN scartata e ctrl_hum riletto a ogni poll per riconoscere un reset del chip; scadenza del campione a un periodo e mezzo; BSEC espone ogni output come float generico; risoluzione e accuratezza da datasheet, i tipi di Indoor::Sample (campi IAQ solo BME680) e le riduzioni solo al display
+description: un #define in Indoor.h sceglie BME680 (BSEC), BME280 o BMP280 (Adafruit forced); cosa si spegne col BME280 e col BMP280 (umidità: campo, riga del riquadro, property Tuya) e come; guasto I2C silenzioso di Adafruit, controllo di range con pressione NaN scartata e ctrl_hum riletto a ogni poll per riconoscere un reset del chip; scadenza del campione a un periodo e mezzo; BSEC espone ogni output come float generico; risoluzione e accuratezza da datasheet, i tipi di Indoor::Sample (campi IAQ solo BME680) e le riduzioni solo al display
 type: reference
 ---
 
@@ -26,7 +26,7 @@ type: reference
   BME680 1564112 / 88240.
 - Col BME280: campi `iaq`/`iaqAccuracy` di `Sample` assenti (uso non protetto = errore di
   compilazione); riquadro con pressione in riga 3 (con entrambi i sensori) e riga 4
-  vuota (IAQ in riga 4 solo BME680); Tuya a 3 property; nessuna NVS; niente
+  vuota (IAQ in riga 4 solo BME680); Tuya con IAQ e accuratezza a 0; nessuna NVS; niente
   `msUntilNextPoll()`, quindi l'hook `msUntilSensorPoll` non si registra e lo scheduler
   tiene il ciclo interno e non sveglia di notte, vedi [[scheduler_task_table]].
 - Restano senza `#ifdef` perchè inutilizzati non costano: `shownIaq()`, `iaqLabel()`,
@@ -38,9 +38,9 @@ type: reference
 - `Sample` senza `humidity` (uso non protetto = errore di compilazione); dimensione 16 B
   come col BME280 (il padding assorbe il byte). Riquadro Interno: T in riga 1, pressione
   sale in riga 2 (`pressureBaseline` in `renderIndoorBox()`), righe 3-4 vuote.
-- Tuya disattivato: `Tuya::begin()` lascia `enabled` falso col log "BMP280 senza umidità:
-  telemetria disattivata", `buildPayload()` ritorna false, log "publish ok" solo nei rami
-  BME680/BME280. Scelta dell'utente: niente report a 2 property. Vedi [[tuya_module]].
+- Tuya riceve le 5 property con umidità, IAQ e accuratezza a 0 (log "publish ok: T P"):
+  per regola dell'utente la telemetria va su Tuya con qualunque sensore, e le grandezze non
+  misurate valgono 0. Vedi [[tuya_module]].
 - `bmp.begin(addr)` (chip ID atteso `BMP280_CHIPID` 0x58; 0x56/0x57 sono campioni) poi
   `setSampling(MODE_FORCED, X1, X1, FILTER_OFF)` direttamente in `begin()`.
 - Nessun controllo di reset: `takeForcedMeasurement()` riscrive l'intero `ctrl_meas`
@@ -69,7 +69,8 @@ type: reference
   0x08 a zero). La temperatura che ne esce è ~+180 °C: `poll()` scarta letture fuori
   da −40..85 °C o 300..1100 hPa e chiama `expireIfStale()`. La pressione si scrive come
   negazione dell'intervallo valido, così anche un NaN viene scartato (ogni confronto con NaN è
-  falso). Umidità già limitata 0..100.
+  falso). L'umidità ha lo stesso controllo (0..100 %, negazione anti-NaN): la libreria la
+  limita già a 0..100 ma può restituire NaN.
 - **Reset del chip da sè**: la libreria Adafruit non rilegge mai il registro `ctrl_hum`
   (0xF2) e tiene la configurazione in una copia software. Un reset del sensore riporta a zero
   il sovracampionamento dell'umidità (umidità saltata), ma la libreria dà NaN sull'umidità solo
@@ -128,8 +129,10 @@ per tendenza.
   il primo decimale non dà il valore vero con quella precisione, però rende
   visibili le variazioni reali, che in un ambiente chiuso è quello che si
   guarda.
-- **Pressione, sì.** BSEC emette Pa e `Indoor.h` divide per 100, quindi i
-  decimali in hPa sono misura e non cifre inventate; il primo sta due ordini
+- **Pressione, sì.** La libreria bsec2 (1.10.2610) converte la pressione grezza da Pa a
+  hPa (`data.pressure *= 0.01f` in `Bsec2::run()`) prima di BSEC, quindi
+  `BSEC_OUTPUT_RAW_PRESSURE` è già in hPa e `Indoor.h` non divide (dividendo per 100 il
+  display e Tuya mostravano 10 mBar). I decimali in hPa sono misura e non cifre inventate; il primo sta due ordini
   sopra la risoluzione e all'ordine dell'accuratezza relativa.
 - **Umidità, marginale.** Il sensore risolve il centesimo di punto percentuale
   ma il valore vero può stare tre punti più in là: fra 47,3 % e 47 % non c'è
@@ -161,8 +164,12 @@ Due conseguenze pratiche:
   **scarta il NaN**, perchè `lroundf()` su NaN ha comportamento indefinito e
   dentro un campo intero un valore arbitrario non è più distinguibile da una
   misura vera, mentre in un float resterebbe riconoscibile;
-- **1 hPa = 1 mBar**, quindi la conversione da Pa è una sola divisione e
-  l'unità mostrata è una scelta di etichetta, non di calcolo.
+- `applyOutputs()` compone il campione in una copia e lo scarta intero (ritorna false,
+  `poll()` chiama `expireIfStale()`, log `[BME680] lettura fallita: T RH P`) con T fuori da
+  −40..85 °C, RH fuori da 0..100 % o P fuori da 300..1100 hPa, stesso range e stessa
+  negazione anti-NaN (su RH e P) di BME280/BMP280; l'IAQ non ha controllo;
+- **1 hPa = 1 mBar**: l'unità mostrata è una scelta di etichetta, non di calcolo. Col
+  BME680 il valore arriva già in hPa da bsec2; le librerie Adafruit restituiscono Pa.
 
 **Perchè questi tipi sono i minimi.** La pressione sta in 16 bit perchè il campo di
 misura del BME680 è 300-1100 hPa, cioè 800 valori a passo di 1 mBar, che non entrano in 8
