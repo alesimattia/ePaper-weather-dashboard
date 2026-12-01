@@ -26,11 +26,14 @@ stante.
 Lo sketch principale compone uno schermo completo con:
 
 - **riquadro in alto a sinistra** che segue l'ora del giorno: percorso del mattino,
-  programmazione cinema della sera e wallpaper nel resto della giornata;
+  programmazione cinema della sera, poi cinema e wallpaper alternati a ogni frame fino
+  alla fine della fascia WiFi, e wallpaper nel resto della giornata;
 - **programmazione cinema scaricata via HTTP** dalla webapp
   [`webapp/`](webapp/) (collage locandine + orari della programmazione del giorno)
-  nella fascia 18:00-21:00, ogni ora, in un buffer in RAM. Fuori dalla fascia, o
-  finchè non c'è un'immagine valida, il riquadro mostra il wallpaper: quello
+  nella fascia 18:00-21:00, ogni 30 minuti più un ultimo download alla fine della
+  fascia, in un buffer in RAM. Fuori dalla fascia, o finchè non c'è un'immagine
+  valida, il riquadro mostra il wallpaper, alternato la sera con l'ultimo cinema
+  scaricato (vedi [Carosello del riquadro](#carosello-del-riquadro)): quello
   predefinito, compilato nel firmware, o quello caricato nella partizione `wallpaper`
   della flash dalla pagina `/wallpaper` della finestra di manutenzione. Vedi
   [Cinema e wallpaper](#cinema-e-wallpaper);
@@ -487,9 +490,9 @@ I metodi che producono dati per il pannello sono i "produttori", cioè i task de
 | Meteo OpenWeather | `runWeatherFetch()` | [Weather::runFetch()](Weather.h), che chiama `fetchOneCall()` ([Weather.h](Weather.h)) | Condizioni correnti, slot di previsione, alba e tramonto |
 | Calendario Google | `runGoogleCalendarFetch()` | [Calendar::Google::runFetch()](Calendar.h), che chiama `refreshGoogleToken()` e `fetchGoogleEvents()` | Lista eventi |
 | Calendario Outlook | `runOutlookCalendarFetch()` | [Calendar::Outlook::runFetch()](Calendar.h), che chiama `refreshOutlookToken()` e `fetchOutlookEvents()` | Lista eventi |
-| Programmazione cinema | `runCinemaFetch()` | [buildCinemaUrl()](ePaper-weather-dashboard.ino) e [downloadImageToStore()](ePaper-weather-dashboard.ino), preceduti da sonda o preparazione del server ([wakeOrPrepare()](ePaper-weather-dashboard.ino), via `prewarmCinemaServer()`) | Blob raw packed scaricato dalla webapp nel buffer in RAM di [CinemaStore](CinemaStore.h), mostrato nel riquadro nella fascia cinema |
+| Programmazione cinema | `runCinemaFetch()` | [buildCinemaUrl()](ePaper-weather-dashboard.ino) e [downloadImageToStore()](ePaper-weather-dashboard.ino), preceduti da sonda o preparazione del server ([wakeOrPrepare()](ePaper-weather-dashboard.ino), via `prewarmCinemaServer()`) | Blob raw packed scaricato dalla webapp nel buffer in RAM di [CinemaStore](CinemaStore.h), mostrato nel riquadro nella fascia cinema e, dopo l'ultimo download della sera, alternato al wallpaper da [wallpaperCarousel()](ePaper-weather-dashboard.ino) fino alla fine della fascia WiFi |
 | Percorso del mattino | `runRouteFetch()` | [buildRouteUrl()](ePaper-weather-dashboard.ino) e [downloadImageToStore()](ePaper-weather-dashboard.ino), preceduti dalla sola sonda del server, senza preparazione ([wakeOrPrepare()](ePaper-weather-dashboard.ino), via `prewarmRouteServer()`) | Stesso formato del cinema, scaricato da routefinder nello stesso buffer di [CinemaStore](CinemaStore.h), mostrato nella fascia percorso secondo [Routefinder](Routefinder.h) |
-| Wallpaper | nessuno: non è un task | predefinito in [wallpaper/img_great_wave.h](wallpaper/img_great_wave.h), sostituibile con un upload dalla pagina `/wallpaper` di [Maintenance](Maintenance.h) in [WallpaperStore](WallpaperStore.h) | Immagine della partizione `wallpaper`, o senza quella il predefinito, mostrata fuori dalle due fasce o quando l'immagine programmata manca o non vale più |
+| Wallpaper | nessuno: non è un task | predefinito in [wallpaper/img_great_wave.h](wallpaper/img_great_wave.h), sostituibile con un upload dalla pagina `/wallpaper` di [Maintenance](Maintenance.h) in [WallpaperStore](WallpaperStore.h) | Immagine della partizione `wallpaper`, o senza quella il predefinito, scelta da [wallpaperCarousel()](ePaper-weather-dashboard.ino) fuori dalle due fasce o quando l'immagine programmata manca o non vale più, alternata la sera con l'ultimo cinema |
 
 #### Isolamento dei produttori
 
@@ -1029,7 +1032,9 @@ sera prima non si mostra, anche se il buffer la contiene ancora.
 Il disegno lo fa `drawTestBackground(firstPageOfPass)` del `.ino`, chiamata da
 `Weather::detail::drawPage()`: sceglie percorso, cinema o wallpaper alla prima pagina di
 ogni passata del loop paged e usa la scelta per tutte le pagine, quindi un confine di
-fascia a metà frame non divide il riquadro fra due immagini. Lo dipinge con
+fascia a metà frame non divide il riquadro fra due immagini. Al posto del wallpaper
+disegna l'immagine di `wallpaperCarousel()`, che la sera alterna il wallpaper con
+l'ultimo cinema scaricato (vedi [Carosello del riquadro](#carosello-del-riquadro)). Lo dipinge con
 `GxEPDImage::showImage(..., GxEPDImage::Paint::InkOnly)`: `showImage()` è un wrapper di
 `GxEPD2_3C::drawInvertedBitmap()`, rosso poi nero sopra, e con `InkOnly` non dipinge il
 bianco perchè la pagina parte già bianca, mentre con `Paint::Opaque` (il default) aggiunge
@@ -1140,7 +1145,8 @@ La sequenza dei task di rete sta nella tabella `TASK_TABLE`, l'unico posto dove 
 | `google` | `goog_min` | **Sospeso finchè l'orologio non è sincronizzato**: la query filtra da "adesso", e con l'ora finta riporterebbe i primi eventi del calendario invece dei prossimi. |
 | `outlook` | `outl_min` | Stessa precondizione di `google`. |
 | `route` | `route_min`, solo in fascia percorso | Percorso del mattino da routefinder. Sospeso quando il percorso non è l'immagine programmata del riquadro (fuori dalla fascia percorso e da una forzatura a Percorso), senza orologio, arrivo o token. All'ingresso nella fascia lo slot riparte e il task gira al primo ciclo. Dopo meteo e calendari, come il cinema: il suo `onRoundStart()` manda la sola sonda del server, senza preparazione, perchè l'immagine si genera dentro i 30 s del download. Con il server ancora in avvio il download si rinvia al ciclo dopo (vedi [Sonda, sveglia e preparazione](#sonda-sveglia-e-preparazione)). |
-| `cinema` | `cine_min`, solo in fascia cinema | Programmazione cinema dalla webapp. Sospeso quando il cinema non è l'immagine programmata (fuori dalla fascia cinema e da una forzatura a Cinema) e senza orologio, perchè l'istante del download ne decide la validità. Stessa sonda e stesso rinvio del percorso, più la preparazione dell'immagine, che il percorso non ha: il suo `onRoundStart()` la manda e il tempo di rete degli altri task copre la generazione. I due non girano mai nello stesso ciclo, perchè le fasce non si sovrappongono. |
+| `cinema` | `cine_min`, solo in fascia cinema | Programmazione cinema dalla webapp. Sospeso quando il cinema non è l'immagine programmata (fuori dalla fascia cinema e da una forzatura a Cinema) e senza orologio, perchè l'istante del download ne decide la validità. Stessa sonda e stesso rinvio del percorso, più la preparazione dell'immagine, che il percorso non ha: il suo `onRoundStart()` la manda e il tempo di rete degli altri task copre la generazione. I due non girano mai nello stesso ciclo, perchè le fasce non si sovrappongono e l'ultimo download del cinema parte solo fuori da tutte e due. |
+| `cinefine` | una volta al giorno, alla fine della fascia cinema | Ultimo download del cinema della sera, l'immagine del [carosello](#carosello-del-riquadro). Stessi server, download e buffer di `cinema`, con la precondizione `cinemaFinalReady()`: in automatico, dall'ultimo ciclo della fascia fino a una cadenza dopo la fine, finchè non c'è un download successivo alla fine. Nell'ultimo ciclo della fascia sveglia soltanto il server e rinvia, al primo ciclo dopo la fine scarica. |
 | `tuya` | `tuya_min` | Telemetria del sensore Indoor sul cloud Tuya, con il campione letto nello stesso ciclo. Sospeso finchè mancano credenziali, il primo campione o l’orologio sincronizzato: con un solo tentativo per slot, sarebbe perso fino alla cadenza piena, e i suoi fallimenti sono permanenti sulla scala dei minuti. Ultimo perchè la sua sessione TLS (~40 KB) resta aperta fino allo spegnimento della radio, e aperta prima dei download occuperebbe l'heap accanto all'immagine in RAM e alla sessione del download. |
 
 Ingresso e uscita dalle fasce, scadenza del percorso, scadenza di una forzatura e cambio
@@ -1458,8 +1464,10 @@ webapp [`webapp/`](webapp/) (vedi [webapp/README.md](webapp/README.md) per l'API
    nella fascia cinema (default 18:00-21:00, da `/route`) o durante una forzatura a
    Cinema, e con l'orologio valido. All'ingresso nella fascia lo slot riparte, quindi
    il primo download cade al primo ciclo della fascia, o al ciclo dopo se il server
-   va svegliato. Il task gira dopo meteo e calendari, il cui tempo di rete copre la
-   generazione dell'immagine lato server. L'URL lo compone
+   va svegliato. L'ultimo download della sera, al primo ciclo dopo la fine della fascia,
+   è del task `cinefine` (vedi [Carosello del riquadro](#carosello-del-riquadro)). Il task gira dopo meteo e
+   calendari, il cui tempo di rete copre la generazione dell'immagine lato server. L'URL
+   lo compone
    `buildCinemaUrl()` da `CINEMA_ORIGIN` e dalle costanti del layout:
    ```
    https://cinema-epd.onrender.com/cinema/arduino?width=610&height=440&colors=bwr&dither=floyd   (097c)
@@ -1584,6 +1592,78 @@ routefinder/.venv/Scripts/python.exe tools/wallpaper_bin.py wallpaper/great_wave
 (82 544 byte), che legge anche [`tools/layout_preview.py`](tools/layout_preview.py) per
 le anteprime. Il file si carica da `/wallpaper` o con `curl -F`, vedi
 [Maintenance](#maintenance-maintenanceh).
+
+### Carosello del riquadro
+
+Fuori dalle fasce, o quando l'immagine programmata manca o non vale più, il riquadro
+mostra l'immagine di `wallpaperCarousel()` del `.ino`: a ogni frame la successiva delle
+immagini disponibili, nell'ordine della sua lista, dove `nullptr` segna un'immagine che
+in quel momento non c'è. Quando cambia l'insieme delle disponibili il giro riparte dalla
+prima, così un'immagine appena arrivata in testa alla lista si vede subito; con una sola
+immagine disponibile è il wallpaper fisso. Le immagini sono due:
+
+1. **il cinema di stasera**, in automatico, fuori dalle fasce, dopo l'ultimo download
+   della sera e finchè vale, cioè fino a mezzanotte, che la fascia WiFi non supera;
+2. **il wallpaper**, quello caricato nella partizione o, senza, il predefinito, sempre
+   disponibile.
+
+La sera il riquadro mostra quindi il cinema fino alla fine della fascia, al primo ciclo
+dopo la fine il cinema appena riscaricato, poi wallpaper e cinema alternati a ogni frame,
+sempre con i dati dell'ultimo download e senza altre chiamate fino alla fascia del giorno
+dopo, fino all'ultimo frame della fascia WiFi. Con la fascia 18:00-21:00:
+
+| Ora | Rete | Riquadro |
+|---|---|---|
+| 20:55 | sonda: render dorme e si sveglia | cinema delle 20:35 |
+| 21:00 | preparazione e ultimo download | cinema delle 21:00 |
+| 21:05 | | wallpaper |
+| 21:10 | | cinema delle 21:00 |
+| 21:15 | | wallpaper |
+
+**Ultimo download.** È il task `cinefine`, su una riga propria perchè lo scheduler apre
+uno slot sul passaggio a vero della precondizione, e questo slot deve aprirsi nell'ultimo
+ciclo della fascia. La precondizione, `cinemaFinalReady()`, è vera in automatico, fuori
+dalla fascia percorso, dall'ultimo ciclo della fascia, quello dopo il quale il prossimo
+ciclo (`Scheduler::msUntilNextCycle()`) parte alla fine o oltre, fino a una cadenza dopo
+la fine, finchè non c'è un download successivo alla fine. Nell'ultimo ciclo
+`prewarmCinemaServer()` sveglia render.com, che dopo mezz'ora senza richieste dorme, e
+`runCinemaFetch()` rinvia (`DEFERRED`) senza scaricare; se il server ha un contatto che
+scadrebbe prima del ciclo dopo, con un ciclo di margine, lo sonda di nuovo. Al primo ciclo
+dopo la fine il server è su: preparazione e download partono subito e quel frame mostra il
+cinema nuovo. Poi la precondizione resta falsa fino all'ultimo ciclo della fascia del
+giorno dopo.
+
+Casi al margine:
+
+- se l'ultimo ciclo della fascia parte negli ultimi secondi prima della fine, il suo frame
+  cade dopo la fine e mostra il wallpaper; il download e il cinema nuovo arrivano al ciclo
+  dopo;
+- senza rete alla fine della fascia il download si ritenta nei cicli dopo, entro la
+  cadenza, e il riquadro mostra il wallpaper finchè non arriva; con due download falliti
+  il giro parte, alla fine di quella cadenza, con il cinema precedente, e al più una
+  sonda `/health` cade ancora dentro la cadenza;
+- una forzatura da `/route` vale anche qui: un Wallpaper forzato tiene il cinema fuori dal
+  giro finchè dura, poi entra il cinema della sera;
+- un riavvio svuota la RAM: entro la cadenza dopo la fine l'ultimo download si rifà, dopo
+  resta il solo wallpaper.
+
+**Una scelta per frame.** Il carosello sceglie al cambio di `Scheduler::currentCycle()`,
+che il frame non fa avanzare, e fino al ciclo dopo restituisce la stessa immagine:
+`GxEPDFrame::render()` può chiamare `drawTestBackground()` in due passate dello stesso
+frame, e fra le due un confine di minuto cambierebbe le immagini disponibili.
+
+**Costi.** Carosello e task `cinefine` occupano meno di 100 byte di RAM statica e nessun heap: il cinema resta nel
+buffer di `CinemaStore`, il wallpaper nella flash. Ogni scambio cambia il piano rosso,
+quindi ogni frame del giro è un refresh pieno (~24 s) invece di un partial o di un salto,
+come nella fascia percorso. Un'immagine in più si aggiunge con una riga nella lista, con
+tre vincoli:
+
+- in PROGMEM costa `CINEMA_TOTAL_SZ` byte di flash in ogni firmware e in ogni OTA, e con
+  il firmware attuale lo slot OTA ne contiene ancora circa cinque del 097c; la partizione
+  `wallpaper` ne tiene una sola e la flash da 4 MB non ha posto per un'altra;
+- deve avere del rosso diverso dalle altre immagini del giro: due immagini con lo stesso
+  rosso si scambierebbero con il partial B/N, che toglie male l'inchiostro;
+- un'immagine disponibile tutto il giorno rende pieni tutti i frame della fascia WiFi.
 
 ### Dimensionamento e partizione
 

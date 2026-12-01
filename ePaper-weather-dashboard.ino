@@ -305,9 +305,12 @@ void initDisplay()
 //
 // Percorso e cinema si scaricano nelle loro fasce (Routefinder::scheduledImage)
 // in un buffer in RAM, CinemaStore, che non consuma la flash e che un riavvio
-// svuota; il wallpaper sta nella partizione in flash, WallpaperStore, e si
-// carica dalla manutenzione. Un'immagine programmata assente o non più valida
-// lascia il posto al wallpaper.
+// svuota, e il cinema un'ultima volta al primo ciclo dopo la fine della sua
+// fascia (task cinefine); il wallpaper sta nella partizione in flash,
+// WallpaperStore, e si carica dalla manutenzione. Fuori dalle fasce, o con
+// l'immagine programmata assente o non più valida, il riquadro mostra
+// wallpaperCarousel(): il wallpaper, alternato a ogni frame con il cinema di
+// stasera dopo il suo ultimo download.
 // ===========================================================================
 
 /**
@@ -709,8 +712,50 @@ static bool weatherReady() { return Weather::isConfigured(); }
 static bool googleReady() { return isClockValidForCalendars() && Calendar::Google::isConfigured(); }
 static bool outlookReady() { return isClockValidForCalendars() && Calendar::Outlook::isConfigured(); }
 
+/**
+ * Precondizione dell'ultimo download del cinema della sera (task cinefine): in
+ * automatico, con l'orologio valido, fuori dalla fascia percorso e senza un
+ * cinema scaricato dopo la fine della fascia cinema, dall'ultimo ciclo della
+ * fascia, quello dopo il quale il prossimo ciclo parte alla fine o oltre, fino a
+ * una cadenza cinema dopo la fine. Il passaggio a vero nell'ultimo ciclo apre lo
+ * slot: lì prewarmCinemaServer() sveglia render.com, che dopo mezz'ora senza
+ * richieste dorme, e runCinemaFetch() rinvia, così al primo ciclo dopo la fine
+ * il server è su e il download parte subito. Dopo quel download resta falsa fino
+ * all'ultimo ciclo della fascia del giorno dopo.
+ * Usato anche da runCinemaFetch() e da wallpaperCarousel(), per cui vera vuol
+ * dire ultimo download della sera ancora in sospeso.
+ */
+static bool cinemaFinalReady()
+{
+	if (!Clock::valido() || Routefinder::activeSource() != Routefinder::Source::Auto ||
+		Routefinder::scheduledImage() == Routefinder::ShownImage::Route)
+		return false;
+	const Routefinder::Settings &s = Routefinder::get();
+	const uint32_t endEpoch =
+		Routefinder::cinemaWindowStartEpoch() + (uint32_t)(s.cinemaEndMin - s.cinemaStartMin) * 60U;
+	const uint32_t now = (uint32_t)time(nullptr);
+	const uint32_t nextCycle = now + (Scheduler::msUntilNextCycle() + 999U) / 1000U;
+	return nextCycle >= endEpoch && now < endEpoch + Timings::get().cinemaMin * 60U &&
+		   CinemaStore::downloadedAt() < endEpoch;
+}
+
 static Scheduler::Outcome runCinemaFetch()
 {
+	// Ultimo ciclo della fascia con l'ultimo download in sospeso: niente download,
+	// che parte al primo ciclo dopo la fine, ma il server deve essere su fino ad
+	// allora. onRoundStart() lo ha già svegliato se dormiva; un contatto che
+	// scadrebbe prima del ciclo dopo, con un ciclo di margine, non basta e il
+	// server si sonda di nuovo.
+	if (cinemaFinalReady() && Routefinder::scheduledImage() == Routefinder::ShownImage::Cinema)
+	{
+		if (isServerAwake(g_cinema_server) &&
+			millis() - g_cinema_server.lastContactMs >= RENDER_SPINDOWN_MS - 2UL * CYCLE_S * 1000UL)
+		{
+			g_cinema_server.contacted = false;
+			prewarmCinemaServer();
+		}
+		return Scheduler::Outcome::DEFERRED;
+	}
 	if (isDownloadDeferred(g_cinema_server)) return Scheduler::Outcome::DEFERRED;
 	char url[160];
 	if (!buildCinemaUrl(url, sizeof(url))) return Scheduler::Outcome::FAILED;
@@ -723,7 +768,8 @@ static Scheduler::Outcome runCinemaFetch()
  * nella sua fascia o durante una sua forzatura, e con l'orologio valido, perchè
  * l'istante del download ne decide la validità. Il passaggio a vero apre uno
  * slot nuovo nello scheduler, quindi il primo download parte al primo ciclo
- * della fascia.
+ * della fascia. L'ultimo download della sera è del task cinefine
+ * (cinemaFinalReady()).
  */
 static bool cinemaReady()
 {
@@ -780,15 +826,21 @@ static bool tuyaReady() { return Tuya::readyToPublish(); }
  *     copre la generazione lato server. Con il server ancora in avvio il download si
  *     rinvia al ciclo dopo (Outcome::DEFERRED), quindi lo spin-up di
  *     render.com non si attende mai dentro il passo. Non girano mai nello
- *     stesso ciclo, perchè le loro fasce non si sovrappongono;
+ *     stesso ciclo, perchè le loro fasce non si sovrappongono e l'ultimo
+ *     download del cinema dopo la sua fascia parte solo fuori da tutte e due;
+ *   - cinefine è l'ultimo download del cinema della sera, su una riga propria
+ *     perchè il suo slot si apre nell'ultimo ciclo della fascia, dove sveglia
+ *     soltanto il server, e scarica al primo ciclo dopo la fine; cinema e
+ *     cinefine condividono server, download e buffer;
  *   - la telemetria Tuya per ultima: la sua sessione TLS resta aperta fino allo
  *     spegnimento della radio, e aperta prima del download occuperebbe l'heap
  *     accanto all'immagine in RAM e alla sessione del download.
  *
  * Le cadenze sono multipli del ciclo (Timings.h, campo `step`): meteo e
  * calendari a 10 minuti cadono un ciclo sì e uno no, Tuya e percorso a ogni
- * ciclo, il cinema ogni 30 minuti. Nessun task chiede ridisegni: il frame si disegna
- * a ogni ciclo della fascia WiFi e legge da sè i dati, badge di Tuya compreso.
+ * ciclo, il cinema ogni 30 minuti e cinefine una volta al giorno. Nessun task
+ * chiede ridisegni: il frame si disegna a ogni ciclo della fascia WiFi e legge
+ * da sè i dati, badge di Tuya compreso.
  *
  * Tuya è l'unico task con maxAttempts a 0, cioè un tentativo per slot comunque
  * vada: i suoi modi di fallimento sono permanenti sulla scala dei minuti
@@ -811,6 +863,9 @@ static Scheduler::Task TASK_TABLE[] = {
 	{"cinema", &Timings::Valori::cinemaMin, FETCH_MAX_TENTATIVI,
 	 runCinemaFetch, cinemaReady, nullptr, prewarmCinemaServer},
 
+	{"cinefine", &Timings::Valori::cinemaMin, FETCH_MAX_TENTATIVI,
+	 runCinemaFetch, cinemaFinalReady, nullptr, prewarmCinemaServer},
+
 	{"tuya", &Timings::Valori::tuyaMin, 0,
 	 runTuyaPublish, tuyaReady, nullptr, nullptr},
 };
@@ -818,13 +873,76 @@ static Scheduler::Task TASK_TABLE[] = {
 static constexpr uint8_t TASK_COUNT = sizeof(TASK_TABLE) / sizeof(TASK_TABLE[0]);
 
 /**
+ * Carosello del riquadro fuori dalle fasce: a ogni frame mostra la successiva
+ * delle immagini disponibili, nell'ordine della lista, e riparte dalla prima
+ * disponibile quando cambia l'insieme delle disponibili, così un'immagine appena
+ * arrivata in testa alla lista si vede subito. Con una sola immagine disponibile
+ * è il wallpaper fisso. Oggi le immagini sono il cinema di stasera, dopo
+ * l'ultimo download della sera e finchè vale, cioè fino a mezzanotte, che la
+ * fascia WiFi non supera, e il wallpaper caricato nella partizione o, senza, quello
+ * predefinito del firmware (img_great_wave_desc). Per aggiungere un'immagine
+ * basta una riga nella lista, con nullptr quando non è disponibile; deve avere
+ * del rosso diverso dalle altre, perchè due immagini con lo stesso rosso si
+ * scambierebbero con il partial B/N, che toglie male l'inchiostro.
+ * Sceglie una volta per frame, al cambio di Scheduler::currentCycle(), che il
+ * frame non fa avanzare, e fino al ciclo dopo restituisce la stessa immagine:
+ * GxEPDFrame::render() può chiamare drawTestBackground() per due passate dello
+ * stesso frame, e fra le due un confine di minuto cambierebbe le disponibili.
+ * Usato da drawTestBackground().
+ */
+static const GxEPDImage::Descriptor &wallpaperCarousel()
+{
+	static GxEPDImage::Descriptor cinema = {
+		GxEPDImage::FORMAT_BWR_1BPP, Layout::CINEMA_W, Layout::CINEMA_H, nullptr, nullptr, nullptr,
+	};
+	static const GxEPDImage::Descriptor *current = &img_great_wave_desc;
+	static uint32_t frameCycle = 0;
+	static uint32_t lastMask = 0;
+	static uint8_t index = 0;
+	if (Scheduler::currentCycle() == frameCycle) return *current;
+	frameCycle = Scheduler::currentCycle();
+
+	cinema.data0 = CinemaStore::plane(0);
+	cinema.data1 = CinemaStore::plane(1);
+	// Cinema di stasera: in automatico, fuori dalle fasce e dopo l'ultimo download della sera.
+	const bool eveningCinema = storedImage() == Routefinder::ShownImage::Cinema &&
+		Routefinder::activeSource() == Routefinder::Source::Auto &&
+		Routefinder::scheduledImage() == Routefinder::ShownImage::Wallpaper &&
+		Routefinder::isCinemaFresh(CinemaStore::downloadedAt(), CinemaStore::downloadedMs()) && !cinemaFinalReady();
+	const GxEPDImage::Descriptor *wallpaper = WallpaperStore::image();
+	const GxEPDImage::Descriptor *const images[] = {
+		eveningCinema ? &cinema : nullptr,               // cinema di stasera
+		wallpaper ? wallpaper : &img_great_wave_desc,    // wallpaper caricato o predefinito, sempre disponibile
+	};
+	constexpr uint8_t COUNT = sizeof(images) / sizeof(images[0]);
+	static_assert(COUNT <= 32, "wallpaperCarousel: la maschera delle immagini disponibili è a 32 bit");
+
+	uint32_t mask = 0;
+	for (uint8_t i = 0; i < COUNT; ++i)
+		if (images[i]) mask |= 1UL << i;
+	const uint8_t from = mask == lastMask ? (uint8_t)(index + 1) : 0;
+	lastMask = mask;
+	for (uint8_t k = 0; k < COUNT; ++k)
+	{
+		const uint8_t i = (uint8_t)((from + k) % COUNT);
+		if (images[i])
+		{
+			index = i;
+			current = images[i];
+			break;
+		}
+	}
+	return *current;
+}
+
+/**
  * Disegna, dentro il loop paged di Weather::renderFrame(), le sole righe del
  * riquadro che cadono nella pagina corrente: il percorso o il cinema in RAM
- * quando sono l'immagine programmata e ancora valida, altrimenti il wallpaper
- * caricato nella partizione o, senza, quello predefinito del firmware
- * (img_great_wave_desc). La scelta si rifà alla prima pagina di ogni passata e
- * vale per le altre, quindi un cambio di fascia, di forzatura o di validità
- * compare al frame successivo e non divide mai il riquadro fra due immagini.
+ * quando sono l'immagine programmata e ancora valida, altrimenti l'immagine di
+ * wallpaperCarousel(). La scelta fra le due si rifà alla prima pagina di ogni
+ * passata e vale per le altre, quindi un cambio di fascia, di forzatura o di
+ * validità compare al frame successivo e non divide mai il riquadro fra due
+ * immagini.
  * Le righe si tagliano all'altezza CINEMA_H, e il descrittore ridotto punta
  * agli stessi dati, senza copie. Il riquadro è il primo elemento della pagina,
  * che parte bianca, quindi si dipinge solo l'inchiostro.
@@ -839,9 +957,8 @@ void drawTestBackground(bool firstPageOfPass)
 		GxEPDImage::FORMAT_BWR_1BPP, Layout::CINEMA_W, Layout::CINEMA_H,
 		CinemaStore::plane(0), CinemaStore::plane(1), nullptr,
 	};
-	const GxEPDImage::Descriptor *source =
-		shown != Routefinder::ShownImage::Wallpaper ? &downloaded : WallpaperStore::image();
-	const GxEPDImage::Descriptor &image = source ? *source : img_great_wave_desc;
+	const GxEPDImage::Descriptor &image =
+		shown != Routefinder::ShownImage::Wallpaper ? downloaded : wallpaperCarousel();
 	int16_t top = Layout::CINEMA_Y;
 	int16_t height = (int16_t)(image.height < Layout::CINEMA_H ? image.height : Layout::CINEMA_H);
 	if (!Graphics::clipToPage(top, height)) return;

@@ -128,9 +128,11 @@ distinguibile dal passato; la fase parte dal vertice "adesso", con un contatore 
 `tools/layout_preview.py`. Restano rossi, con il loro ritmo di cambio: temperature delle previsioni e
 icone dei blocchi meteo (le previsioni `hourly[3/6/9]` scorrono con l'ora, l'icona corrente cambia con
 la condizione), eventi di oggi e cella di oggi, icone di
-alba e tramonto, badge Tuya, cinema (una volta al giorno) e percorso. **Il percorso dalle 7 alle 9 si
+alba e tramonto, badge Tuya, cinema (a ogni download in fascia) e percorso. **Il percorso dalle 7 alle 9 si
 scarica a ogni ciclo e contiene rosso che cambia quasi sempre**, quindi quei frame sono quasi tutti
-pieni. Mettere in nero anche le temperature delle previsioni rende poco: la quota di partial ha comunque il tetto
+pieni. Lo stesso vale per il carosello serale, dalla fine della fascia cinema alla fine della fascia
+WiFi: cinema e wallpaper si alternano a ogni frame e il wallpaper predefinito ha rosso su tutte le
+righe, quindi il partial si rifiuta alla pagina 0 e ogni frame è pieno ([[fallback_progmem_uniformity]]). Mettere in nero anche le temperature delle previsioni rende poco: la quota di partial ha comunque il tetto
 N/(N+1) della catena e un frame rifiutato azzera la catena.
 
 ## Verifica
