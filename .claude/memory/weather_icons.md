@@ -14,4 +14,4 @@ type: project
 
 **Firmware.** `Weather.h` legge `weather[0].id` e il suffisso `n` di `weather[0].icon` per ogni slot (OpenWeather calcola giorno/notte anche per le ore previste), e chiede `WeatherIcons::forCondition()` e `labelFor()`. Uno slot non valido non ha icona. L'icona si disegna con `WeatherIcons::SIDE` centrato nello spazio `Layout::ICON_SIZE`, così un lato rigenerato diverso dà un'icona fuori misura e non un errore. Vedi [[layout_invariants]] e [[resa_testo_pannello]].
 
-**Ambiente.** Pillow sta nel site utente del Python 3.14 di sistema: con `python -E -P` resta raggiungibile, con `python -I` no.
+**Ambiente.** Su PC-197 Pillow è installato nel Python 3.15 di `C:\tmp\python315`, non in quello di sistema nel PATH: gli strumenti che lo usano (`tools/weather_icons.py`, `tools/layout_preview.py`, `tools/wallpaper_bin.py`) si lanciano con `C:\tmp\python315\python.exe`.

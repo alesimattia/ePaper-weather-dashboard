@@ -347,7 +347,7 @@ e-paper-display.com sono lo stesso file Rev 1.0 Nov 2018, byte per byte. Inutile
 - low voltage detect sull'alimentazione, high voltage ready detect sulla tensione di pilotaggio,
   entrambi con esito leggibile da `0x2F`
 
-## Vincolo pratico che annulla tutte le letture
+## Letture: si fanno da SDA, non da GPIO12
 
 **Ma HV Ready e VCI si misurano comunque, senza SDO**: `0x14` e `0x15` alzano il BUSY per la
 durata della detection, e per `0x14` il datasheet dichiara che la detection si conclude quando HV è
@@ -355,13 +355,17 @@ pronta. Cronometrare il BUSY dà l'esito senza leggere `0x2F`, ed è così che
 `examples/12_2c/dual_panel_finder` stabilisce se una coda del 12.2" ha le alte tensioni: vedi
 [[gxepd2_122c_driver]]. Resta vero che tutto il resto delle letture non è disponibile.
 
-`0x1B`, `0x27`, `0x2E`, `0x2F` e il read-back di `0x37` richiedono la linea dati in uscita del
-pannello. Sul FPC 24 pin **non c'è SDO** (pin 12 = solo SDI, schematico Waveshare V3 in
-`docs/E-Paper_ESP32_Driver_Board_V3.pdf`): su questo hardware tornano `0x00`/`0xFF` e non valgono
-niente. Prima di credere a una lettura, verificare `0x2F`: ha POR `0x01` e Chip ID `01`, quindi è
-l'unico registro con un valore atteso noto e fa da test di validità del percorso. Vale la pena
-ricablare solo per leggere `0x2E` (User ID) e `0x37` G..J (module ID / waveform version), che
-identificherebbero il modulo senza ambiguità.
+`0x1B`, `0x27`, `0x2E`, `0x2F`, `0x2D` e il read-back di `0x37` escono sul pin **SDA**, lo stesso
+dell'ingresso dati: Table 6-1 nota 2 (*"SDI and SDO are connected to be SDA pin for bi-directional
+data access"*) e Figure 6-2 (4 fili: CS basso per tutta la transazione, comando con D/C basso, poi
+D/C alto e un bit per fronte di discesa di SCL, SCL di lettura <= 2,5 MHz). Sulla Waveshare V3 è
+GPIO14: va messo in ingresso prima che D/C salga, perchè il controller pilota SDA dal primo clock.
+Le letture fatte finora venivano da GPIO12, il MISO fittizio, e non dicono niente. Sull'SSD1677 la
+lettura da SDA è confermata da terzi per `0x2E` (freeink-sdk) e `0x1B` (EPD-nRF5); `0x27` ha un
+byte dummy in testa e la RAM si sceglie con `0x41`. `0x33` (lettura del registro LUT) non è nel
+datasheet SSD1677 nè SSD1683, ma funziona su SSD1619A, su un 10 gruppi e sui controller SOLUM di
+OpenEPaperLink. Prova sul vetro: fasi 1.1-1.4 di `examples/097c/partial_refresh`. `0x2F` resta il
+test di validità più semplice: POR `0x01`, Chip ID `01`.
 
 
 ## Conferme da pannelli commerciali sullo stesso controller

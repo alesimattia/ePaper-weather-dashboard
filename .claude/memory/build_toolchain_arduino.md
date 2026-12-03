@@ -7,7 +7,7 @@ type: reference
 **Questa macchina COMPILA il firmware.** Solo sviluppo + verifica di compilazione: nessun
 upload/flash da qui (decisione dell'utente), il flash avviene da un altro PC.
 
-**Comando unico:** `C:\tmp\arduino\build.ps1` (opzioni `-Clean`, `-Dettagli`). Legge board,
+**Comando unico:** `A:\tmp\arduino\build.ps1` (opzioni `-Clean`, `-Dettagli`), su `A:` perchè contiene percorso e nome del progetto. Legge board,
 stringa `configuration` e `buildPreferences` da `A:\epd\.vscode\arduino.json` (la configurazione
 del Mac che compila il firmware della board), quindi compila lo stesso firmware senza una seconda
 copia delle opzioni; si ferma se `buildPreferences` non ha `upload.maximum_size`. Ricrea la junction
@@ -16,7 +16,7 @@ sketch se manca e copia `Env_template.h` in `Env.h` se assente. Salvato UTF-8 co
 **Installazione unica in `C:\tmp\arduino`**, deroga autorizzata dall'utente al vincolo "tutto su
 `A:\tmp\sandbox`" perchè il core non entra nello spazio libero di `A:`. La stessa installazione
 la usa `A:\obd` con il proprio `build.ps1`: `epd` e `obd` sono gli unici progetti Arduino.
-- `bin\arduino-cli.exe` (1.5.2) + `arduino-cli.yaml`. Il config NON è nel percorso di default:
+- `bin\arduino-cli.exe` (1.6.0) + `arduino-cli.yaml`. Il config NON è nel percorso di default:
   passare SEMPRE `--config-file C:/tmp/arduino/arduino-cli.yaml`.
 - `data\` (core + toolchain), `staging\` (archivi scaricati), `user\libraries\` (librerie),
   `sketch\` (junction), `setup\` (index filtrati).
@@ -52,7 +52,8 @@ riscritto prima di adottarlo, e bsec2 non dichiara compatibilità con la 4.x.
 filesystem per l'upload. Verificato compilando `tools\canbox_sniffer` di obd.
 
 **Una junction, non una copia** (Arduino pretende che la cartella si chiami come il `.ino`):
-`C:\tmp\arduino\sketch\ePaper-weather-dashboard` → `A:\epd`. Le junction non vanno mai spostate
+`A:\tmp\arduino\sketch\ePaper-weather-dashboard` → `A:\epd`, raggiunta anche da `C:\tmp\arduino\sketch`, giunzione
+verso `A:\tmp\arduino\sketch`, così su `C:` non resta il nome del progetto. Le junction non vanno mai spostate
 con un Move-Item fra volumi, che copierebbe il contenuto puntato: si tolgono con `rmdir` e le
 ricrea `build.ps1`.
 

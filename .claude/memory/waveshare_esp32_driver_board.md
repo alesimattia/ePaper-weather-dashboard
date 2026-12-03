@@ -1,6 +1,6 @@
 ---
 name: Waveshare E-Paper ESP32 Driver Board V3 (hardware di bring-up)
-description: Caratteristiche verificate sullo schematico della board usata per pilotare i pannelli SOLUM - pinout dell'interfaccia e-paper, HSPI con SCK e MOSI scambiati, MISO dummy perchè il FPC non ha SDO, header J3/J4 con piedinatura DevKitC e GPIO33 su J3 pin 8 (da confermare sulla serigrafia), quali GPIO restano liberi per un secondo controller, switch n.1 = resistenza di sense del booster (A=3R / B=0.47R), caveat di estrazione del PDF
+description: Caratteristiche verificate sullo schematico della board usata per pilotare i pannelli SOLUM - pinout dell'interfaccia e-paper, HSPI con SCK e MOSI scambiati, MISO 12 dummy perchè il FPC non ha un SDO separato, lettura da SDA = GPIO14, header J3/J4 con piedinatura DevKitC e GPIO33 su J3 pin 8 (da confermare sulla serigrafia), quali GPIO restano liberi per un secondo controller, switch n.1 = resistenza di sense del booster (A=3R / B=0.47R), caveat di estrazione del PDF
 type: reference
 ---
 
@@ -39,10 +39,14 @@ che è la fonte autorevole per questa board e usa anche lui 4 MHz. Il firmware d
 
 ## MISO = GPIO12 è un dummy, e il perchè conta
 
-Sul FPC 24 pin del connettore interno **non esiste SDO**: il pin dati è solo SDI. Conseguenza
-diretta: su quel connettore tutti i comandi di lettura del controller (`0x1B` temperatura, `0x27`
-read RAM, `0x2E` User ID, `0x2F` status) non tornano niente, e un driver o una sonda che ci conti
-sopra sta misurando rumore. Vedi [[ssd1677_command_set]] e [[gxepd2_097c_driver]].
+Sul FPC 24 pin del connettore interno **non esiste un SDO separato**, e GPIO12 non è collegato a
+niente: chi legge da GPIO12 misura rumore (`panel_diagnostic` ci leggeva, e il suo log ha `0x2F` =
+`0x00`, `0x2E` tutti zeri, `0x1B` = `0x0000`). Ma il pin dati del controller è **SDA,
+bidirezionale** (datasheet SSD1677 §6.1.2, Figure 6-2 e Table 6-1 nota 2): la lettura si fa da
+GPIO14 messo in ingresso dopo il comando, con SCK in bit-bang a <= 2,5 MHz, come LUT-playground e
+OpenEPaperLink. IO14 va diretto al pin 14 "SDI" del connettore. Se funziona su questo esemplare lo
+dice la fase 1.1 di `examples/097c/partial_refresh` (0x27 a testo noto). Vedi
+[[ssd1677_command_set]] e [[gxepd2_097c_driver]].
 
 Sulle code cablate a mano su breakout la storia cambia: se la coda del pannello porta fuori un SDO,
 collegarlo a GPIO12 rende possibile la lettura, e `0x2E` (User ID da OTP) identificherebbe il

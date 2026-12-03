@@ -110,13 +110,13 @@ incompatibili fra loro, vedi il vincolo "SSD2677 non è un'alternativa" più sot
   primitive del terzo piano non esistono qui. Un descrittore `FORMAT_BWRY_1BPP` passato a
   `GxEPDImage::showImage()` rende `data0` e `data1` e ignora `data2`, che è il contratto della
   libreria e vale per entrambi i driver.
-- **Niente read-back**: sul FPC 24 pin non esiste una linea SDO (pin 12 = SDI e basta, confermato
-  sullo schematico Waveshare V3 in `docs/E-Paper_ESP32_Driver_Board_V3.pdf`). Inutilizzabili tutti i
-  comandi di lettura del controller (`0x1B` temperatura, `0x27` read RAM, `0x2E` User ID da OTP,
-  `0x2F` status) elencati in [[ssd1677_command_set]]. La diagnostica è solo visiva. La sonda li
-  tenta comunque e usa `0x2F`, che ha POR noto `0x01` con chip ID `01`, come prova di validità del
-  percorso: se quello non torna, dichiara inattendibili anche gli altri due invece di stampare
-  numeri senza senso. Ricablare la linea avrebbe senso solo per `0x2E` e per i byte G..J di `0x37`
+- **Read-back: mai provato sul pin giusto**: sul FPC 24 pin non esiste un SDO separato e
+  `panel_diagnostic` legge da GPIO12, il MISO fittizio (log: `0x2F` = `0x00`). Il datasheet dà la
+  lettura sul pin SDA bidirezionale, cioè GPIO14 in ingresso dopo il comando
+  ([[ssd1677_command_set]]); la prova sul vetro è la fase 1 di `examples/097c/partial_refresh`,
+  che cerca anche la waveform di fabbrica con `0x33`. Finchè quella fase non risponde la
+  diagnostica resta visiva. `0x2F`, POR noto `0x01` con chip ID `01`, è la prova di validità del
+  percorso. Ricablare la linea avrebbe senso solo per `0x2E` e per i byte G..J di `0x37`
   (module ID / waveform version), che identificherebbero il modulo senza ambiguità.
   **Il limite è del connettore della board, non del pannello**: il tag di fabbrica usa un pin del
   cavo (`EPD_VPP`) come MISO e legge davvero i registri, e sullo stesso cavo seleziona una EEPROM

@@ -24,6 +24,10 @@ examples/097c/panel_diagnostic/     suite del 9.7", sketch multi-file: .ino + Co
                                     Graphics/Controller/Probes*.h, tutto a SPI diretta; con
                                     PartialProbeDriver.h, le API opt-in del partial
 examples/097c/differential_check/   verifica sul vetro del differenziale con il codice vero del driver
+examples/097c/partial_refresh/      capacità del 9.7" a SPI diretta, senza il driver: lettura dei
+                                    registri da SDA (GPIO14) e della waveform di fabbrica (0x33),
+                                    varianti del partial contro il grigio residuo, pieni veloci;
+                                    fasi numerate sul vetro e nel log, fonti in docs/fonti_esterne.md §8
 examples/12_2c/dual_panel_finder/   unico example del 12.2": probe del silicio a SPI
                                     diretta + verifica del driver, due fasi separabili
 docs/097c/, docs/122c/              materiale per pannello (cablaggi, foto FCC, identificazione)
