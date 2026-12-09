@@ -1843,7 +1843,14 @@ Windows) oppure `python tools/epd_image_converter.pyw`.
    csv va fatto dal cavo, perchè l'aggiornamento via web non la tocca. Il
    wallpaper predefinito è nel firmware e arriva con l'upload; uno diverso si
    carica da `/wallpaper` (vedi [Wallpaper in flash](#wallpaper-in-flash)).
-4. Compilare e flashare. Serial monitor a `115200 baud`.
+4. Compilare e flashare. Serial monitor a `115200 baud`. In VS Code conviene
+   lasciarlo aperto: l'estensione Arduino lo chiude per l'upload e lo riapre
+   subito dopo, e il comando `postbuild` di [`.vscode/arduino.json`](.vscode/arduino.json),
+   [`tools/monitor_reset.py`](tools/monitor_reset.py), resetta la board appena il
+   monitor ha riaperto la porta, così il log parte dal bootloader. Il firmware si
+   avvia quindi due volte, la prima per circa un secondo, dentro l'attesa che
+   segue `Serial.begin()`. Con il monitor chiuso durante l'upload il reset scatta
+   quando lo si apre entro 10 s; oltre, lo script non fa niente.
 
 ---
 

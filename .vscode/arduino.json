@@ -10,5 +10,6 @@
             "1900544"
         ]
     ],
-    "output": ".build"
+    "output": ".build",
+    "postbuild": "python3 tools/monitor_reset.py"
 }
