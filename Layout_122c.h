@@ -33,19 +33,31 @@ namespace Layout
   /**
    * Pin del driver display. Il pannello ha due FFC, uno per controller:
    * il master è quello cablato al connettore interno della Waveshare ESP32
-   * Driver Board, lo slave passa da un breakout esterno con CS e BUSY
-   * propri e tutti gli altri segnali in parallelo. Schema e procedura di
-   * verifica in GxEPD2_SOLUM_ESL/docs/122c/connessioni.html.
+   * Driver Board, lo slave passa da un breakout esterno con tutti gli altri
+   * segnali in parallelo. Schema, procedura di verifica e varianti in
+   * GxEPD2_SOLUM_ESL/docs/122c/cable_linking.md (schema grafico in
+   * cable_linking.html).
    *
    * CS_S sta su GPIO32 perchè la Waveshare V3 non porta fuori GPIO33: il 32 è
    * l'unico pin d'uscita sull'header che lo schematico non usa altrove.
+   * BUSY_S sta su GPIO22 perchè il driver gli attiva il pull-down interno: un
+   * BUSY scollegato o aperto si legge libero, mentre i GPIO 34..39 non hanno
+   * pull e leggerebbero a caso.
    */
   inline constexpr int PIN_CS_M   = 15;
   inline constexpr int PIN_CS_S   = 32;
   inline constexpr int PIN_DC     = 27;
   inline constexpr int PIN_RST    = 26;
   inline constexpr int PIN_BUSY_M = 25;
-  inline constexpr int PIN_BUSY_S = 35;
+  inline constexpr int PIN_BUSY_S = 22;
+
+  /**
+   * Topologia del secondo controller, che decide il collegamento della coda
+   * corta (cable_linking.md §4): false = due controller con CS e BUSY propri
+   * (PIN_CS_S, PIN_BUSY_S), true = slave in cascade sul CS del master,
+   * indirizzato con opcode | 0x80, con CS e BUSY dello slave non cablati.
+   */
+  inline constexpr bool SECOND_CONTROLLER_CASCADE = false;
 
   /** BUSY che risveglia l'MCU dal light sleep durante l'attesa del refresh,
    *  vedi waitBusyAsleep() nel .ino: è quello del master, che il driver
@@ -69,8 +81,13 @@ namespace Layout
    */
   inline Panel makePanel()
   {
-    return Panel(GxEPD2_SOLUM_Pins{ PIN_CS_M, PIN_DC, PIN_RST, PIN_BUSY_M,
-                                    PIN_CS_S, PIN_BUSY_S });
+    Panel panel(GxEPD2_SOLUM_Pins{ PIN_CS_M, PIN_DC, PIN_RST, PIN_BUSY_M,
+                                   SECOND_CONTROLLER_CASCADE ? -1 : PIN_CS_S,
+                                   SECOND_CONTROLLER_CASCADE ? -1 : PIN_BUSY_S });
+    // in cascade lo slave sta sul CS del master: va detto al driver prima di init()
+    if (SECOND_CONTROLLER_CASCADE)
+      panel.setAddressingMode(Panel::ADDRESSING_CASCADE);
+    return panel;
   }
 
   /**

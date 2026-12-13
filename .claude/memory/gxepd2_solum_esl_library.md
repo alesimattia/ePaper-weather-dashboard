@@ -30,7 +30,8 @@ examples/097c/partial_refresh/      capacità del 9.7" a SPI diretta, senza il d
                                     fasi numerate sul vetro e nel log, fonti in docs/fonti_esterne.md §8
 examples/12_2c/dual_panel_finder/   unico example del 12.2": probe del silicio a SPI
                                     diretta + verifica del driver, due fasi separabili
-docs/097c/, docs/122c/              materiale per pannello (cablaggi, foto FCC, identificazione)
+docs/097c/, docs/122c/              materiale per pannello (foto FCC, identificazione); 12.2": un solo
+                                    documento sul collegamento, docs/122c/cable_linking.md (+ .html grafico)
 docs/                               alla radice quello che vale per entrambi: datasheet SSD1677,
                                     datasheet di famiglia Newton, board Waveshare, sorgenti OEPL
 README.md                           libreria + driver 9.7"; README_122c.md il 12.2"

@@ -83,7 +83,7 @@ submodule; funziona comunque, il 33 è un'alternativa. Il `CLAUDE.md` del proget
 | **CS_S (in uso)** | **32** | output-capable, sull'header, **una sola occorrenza nello schematico** cioè non usato da nient'altro, e adiacente al 35 |
 | CS_S alternative | 4 | libero e output-capable (16/17 pure, essendo WROOM senza PSRAM, ma tenerli di riserva) |
 | cablaggio consigliato del sensore Indoor (BME680 o BME280) | 21, 16 | liberi sulla board; il firmware ci mette SDA e SCL del sensore (`INDOOR_SDA_PIN` 21 / `INDOOR_SCL_PIN` 16 in `Indoor.h`; il 16 è utilizzabile perchè il modulo non ha PSRAM), ma è solo il cablaggio consigliato: l'I2C dell'ESP32 si instrada su qualunque pin I/O, quindi il sensore si sposta se servono questi pin |
-| BUSY_S | 35 oppure 34 | **input-only**: giusti per un BUSY, inutilizzabili per un CS |
+| BUSY_S | **22** (`Layout_122c.h`, sketch `dual_panel_finder`, `cable_linking.html`) | serve un pin col **pull-down interno**: un BUSY scollegato o aperto (lo slave in cascade lo lascia aperto) va letto "libero", e 34..39 sono input-only **senza pull**, quindi leggerebbero a caso |
 | da evitare | 0, 2, 12 | pin di strapping (boot mode, flash voltage) |
 | liberi ma da tenere di riserva | 5, 18, 19, 23 | sono i pin VSPI: liberi su questa board, ma è il bus che si usa per aggiungere periferiche SPI (una SD, per esempio), quindi conviene non occuparli |
 

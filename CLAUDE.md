@@ -1,6 +1,5 @@
 # ePaper weather dashboard
 
-
 ## Hardware utilizzato
 
 **1. Windows (PC-197).** Uso previsto: scrittura del codice; test, build ed esecuzione solo come verifica, non come ambiente di sviluppo. Vincoli, tutti inderogabili:
@@ -114,7 +113,7 @@ L'heap è il limite più stretto del firmware: con i piani dell'immagine allocat
 Misure, firme degli errori e procedura di diagnosi nella memoria `timing_chain.md`, sezione "Heap e TLS".
 
 
-## Build su questa macchina
+## Build su ambiente windows pc-197
 
 Comando unico: **`A:\tmp\arduino\build.ps1`** (`-Clean`, `-Dettagli`), su `A:` perchè contiene i dati del progetto. Board, opzioni della board e build property li legge da `.vscode/arduino.json`, la configurazione con cui il Mac compila il firmware della board (FQBN `esp32:esp32:esp32` più la stringa `configuration`): le opzioni stanno solo lì, e lo script compila lo stesso firmware che va sulla board. La tabella delle partizioni è `partitions.csv` nella root, che il core preferisce allo schema a menu: due slot OTA da 1856 KB, la partizione `wallpaper` (due slot da 21 settori del wallpaper, `WallpaperStore.h`, caricato da `/wallpaper`) e la coredump. Lo schema a menu è `PartitionScheme=custom` (in `.vscode/arduino.json` e nell'IDE), che non porta una tabella propria ma ha un limite di 16 MB: il controllo di dimensione si riporta agli slot, 1900544 byte, con `upload.maximum_size` in `buildPreferences` di `.vscode/arduino.json`, che `build.ps1` passa come `--build-property` e senza il quale si ferma, mentre l'Arduino IDE 2 non ha un override e di fatto non controlla la dimensione. Dopo una modifica della tabella il primo flash va fatto via seriale, perchè un OTA non la riscrive. `huge_app` ha un solo slot e produrrebbe un firmware che non può aggiornarsi da `/update`. **Da qui non si flasha**: nessun binario viene esportato, è solo compilazione di verifica e l'upload avviene da un altro PC.
 
@@ -127,11 +126,5 @@ Comando unico: **`A:\tmp\arduino\build.ps1`** (`-Clean`, `-Dettagli`), su `A:` p
 
 
 ## Convenzioni di codice
-
-- Lingua di commenti e documentazione: **italiano**. Commento multi riga in stile javadoc `/** */`, singola riga con `//`.
-- Non tradurre dall'inglese i nomi di funzioni e variabili.
-- Non usare `@since`, `@modified` nè altri riferimenti storici.
 - Il logging passa dalle macro `LOG`/`LOGV` di `Log.h`.
 - Privilegia soluzioni native o già presenti nelle librerie in uso (GxEPD2, Adafruit GFX, core ESP32) al codice custom, per ridurre complessità, manutenzione e duplicazione.
-- Sopra ogni metodo o funzione nuova una breve descrizione, con i riferimenti alle classi che la usano se sono esterne al file; modificando un metodo esistente, il commento va riallineato allo stato attuale.
-- Le memorie riflettono lo stato finale del codice, non l'avanzamento: niente "da fare", date di modifica, "aggiornato", "rimosso" e simili.
