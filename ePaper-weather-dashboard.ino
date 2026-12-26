@@ -1163,7 +1163,7 @@ void setup()
 	Calendar::Google::begin();
 	/**
 	 * Sensore ambientale via I2C, scelto in Indoor.h: BME680 (Bosch BSEC2 in
-	 * ULP, sample ogni 5 min), BME280 o BMP280 (forced mode, letti a ogni ciclo).
+	 * ULP, sample ogni 5 min) oppure BME280, BMP280 o HS3003 (letti a ogni ciclo).
 	 * Col BME680 lo stato del calibratore, se presente in NonVolatileStorage,
 	 * viene ripristinato qui dentro.
 	 */
@@ -1197,12 +1197,10 @@ void setup()
 	hooks.radioOff = wifiOff;
 	hooks.sensorActive = Indoor::attivo;
 	hooks.pollSensor = Indoor::poll;
-#ifdef INDOOR_SENSOR_BME680
-	// BSEC ha una scadenza propria, che diventa l'orologio del ciclo. Il
-	// BME280 e il BMP280 non ne hanno: senza questo hook il ciclo è interno e
-	// la notte libera.
-	hooks.msUntilSensorPoll = Indoor::msUntilNextPoll;
-#endif
+	// Col BME680 è la scadenza di BSEC, che diventa l'orologio del ciclo. Gli
+	// altri sensori non ne hanno una e qui c'è nullptr: il ciclo è interno e la
+	// notte libera.
+	hooks.msUntilSensorPoll = Indoor::NEXT_POLL;
 	hooks.drawFrame = Weather::render;
 	Scheduler::begin(TASK_TABLE, TASK_COUNT, hooks);
 }
@@ -1219,7 +1217,7 @@ void setup()
  * comportamento energetico ordinario: a ogni ciclo del sensore la STA si accende
  * solo per i fetch dovuti e si spegne subito dopo, poi il frame, poi il light
  * sleep fino alla scadenza esatta del sensore. Di notte solo il sensore col
- * BME680, nessun risveglio col BME280.
+ * BME680, nessun risveglio con gli altri.
  */
 void loop()
 {
@@ -1235,8 +1233,9 @@ void loop()
 		 *
 		 * Mentre qualcuno usa le pagine lo scheduler aspetta: un fetch o un
 		 * refresh lascerebbero il web server muto per decine di secondi. Il
-		 * sensore no: costa ~50 ms col BME680 (~10 ms col BME280), e BSEC perde
-		 * l'accuratezza se il poll ritarda oltre il 6,25% del suo periodo.
+		 * sensore no: costa ~50 ms col BME680 e ~40 con l'HS3003 (~140 se non
+		 * risponde), e BSEC perde l'accuratezza se il poll ritarda oltre il
+		 * 6,25% del suo periodo.
 		 */
 		if (!Maintenance::clientAttivo())
 			Scheduler::runRound(Scheduler::RadioMode::MANAGED_BY_MAINTENANCE);

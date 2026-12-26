@@ -24,8 +24,7 @@
  *
  * Pubblica le grandezze del sensore lette da Indoor.h su un unico topic MQTT,
  * sempre con le cinque property del device model e 0 per quelle che il
- * sensore montato non misura (IAQ e accuratezza col BME280, anche l'umidità
- * col BMP280), così che il dispositivo,
+ * sensore montato non misura (Indoor::HAS_*), così che il dispositivo,
  * una volta associato con il QR code generato dalla console Tuya, mostri i
  * dati nell'app Android Smart Life.
  *
@@ -131,7 +130,7 @@
 #define TUYA_DP_PRESSURE "press_value"
 #endif
 
-/** IAQ e accuratezza esistono solo col BME680: col BME280 e col BMP280 si pubblicano a 0. */
+/** IAQ e accuratezza li misura solo il BME680: con gli altri sensori si pubblicano a 0. */
 #ifndef TUYA_DP_IAQ
 #define TUYA_DP_IAQ "iaq_value"
 #endif
@@ -379,21 +378,9 @@ namespace Tuya
        * La temperatura esce intera in decimi di grado, perchè la sua property
        * è Value con scale 1. Le altre sono già intere in Sample e vanno così
        * come sono. Il report ha sempre le
-       * cinque property: quelle che il sensore non misura valgono 0, cioè IAQ
-       * e accuratezza col BME280 e anche l'umidità col BMP280.
+       * cinque property: quelle che il sensore non misura valgono 0 già in
+       * Sample.
        */
-#ifdef INDOOR_SENSOR_BMP280
-      const unsigned humidity = 0;
-#else
-      const unsigned humidity = s.humidity;
-#endif
-#ifdef INDOOR_SENSOR_BME680
-      const unsigned iaq         = s.iaq;
-      const unsigned iaqAccuracy = s.iaqAccuracy;
-#else
-      const unsigned iaq         = 0;
-      const unsigned iaqAccuracy = 0;
-#endif
       int n = snprintf(payload, sizeof(payload),
                        "{\"msgId\":\"%lu\",\"time\":%lu,\"data\":{"
                        "\"%s\":{\"value\":%ld},"
@@ -403,10 +390,10 @@ namespace Tuya
                        "\"%s\":{\"value\":%u}}%s}",
                        (unsigned long)++msgSeq, sampleTs,
                        TUYA_DP_TEMPERATURE,  toTenths(s.temperature),
-                       TUYA_DP_HUMIDITY,     humidity,
+                       TUYA_DP_HUMIDITY,     (unsigned)s.humidity,
                        TUYA_DP_PRESSURE,     (unsigned)s.pressure,
-                       TUYA_DP_IAQ,          iaq,
-                       TUYA_DP_IAQ_ACCURACY, iaqAccuracy,
+                       TUYA_DP_IAQ,          (unsigned)s.iaq,
+                       TUYA_DP_IAQ_ACCURACY, (unsigned)s.iaqAccuracy,
                        withAck ? TUYA_SYS_ACK_FIELD : "");
 
       return n > 0 && (size_t)n < sizeof(payload);
@@ -903,7 +890,7 @@ namespace Tuya
    *
    * I due controlli non stanno in runPublish() di proposito, perchè entrambe
    * le condizioni si avverano da sè poco dopo il boot: col BME680 BSEC in ULP
-   * produce il primo output dopo qualche minuto (col BME280 e col BMP280 il primo campione
+   * produce il primo output dopo qualche minuto (con gli altri sensori il primo campione
    * arriva al primo ciclo), e l'orologio si sincronizza alla prima
    * wifiOn(), che nella finestra di manutenzione non viene chiamata. Senza
    * questa guardia il primo giro segnalerebbe un guasto Tuya che è solo un
@@ -1065,16 +1052,9 @@ namespace Tuya
       // Unico punto che azzera il guasto: solo un PUBACK dimostra che il
       // dato è arrivato.
       failedLast = false;
-#ifdef INDOOR_SENSOR_BME680
       LOG("Tuya", "publish ok: T=%.1f RH=%u P=%u IAQ=%u acc=%u",
           s.temperature, (unsigned)s.humidity, (unsigned)s.pressure,
           (unsigned)s.iaq, (unsigned)s.iaqAccuracy);
-#elif defined(INDOOR_SENSOR_BME280)
-      LOG("Tuya", "publish ok: T=%.1f RH=%u P=%u",
-          s.temperature, (unsigned)s.humidity, (unsigned)s.pressure);
-#else
-      LOG("Tuya", "publish ok: T=%.1f P=%u", s.temperature, (unsigned)s.pressure);
-#endif
       LOG("Tuya", "connessione tenuta aperta fino allo spegnimento della radio, heap libero %u",
           (unsigned)ESP.getFreeHeap());
     }

@@ -38,8 +38,8 @@ namespace Layout
    * GxEPD2_SOLUM_ESL/docs/122c/cable_linking.md (schema grafico in
    * cable_linking.html).
    *
-   * CS_S sta su GPIO32 perchè la Waveshare V3 non porta fuori GPIO33: il 32 è
-   * l'unico pin d'uscita sull'header che lo schematico non usa altrove.
+   * CS_S sta su GPIO32 (header J3, pin 7), un pin d'uscita che lo schematico
+   * della Waveshare V3 non usa altrove; il 33 (J3, pin 8) è equivalente.
    * BUSY_S sta su GPIO22 perchè il driver gli attiva il pull-down interno: un
    * BUSY scollegato o aperto si legge libero, mentre i GPIO 34..39 non hanno
    * pull e leggerebbero a caso.

@@ -24,7 +24,7 @@ sincronizzazione SNTP. Quattro funzioni:
 
 In light sleep l'ora la tiene l'RTC sull'oscillatore RC interno
 (`CONFIG_RTC_CLK_SRC_INT_RC=y`; il WROOM-32E non ha cristallo da 32 kHz e la
-board non porta fuori GPIO33). Senza `CONFIG_PM_ENABLE` l'IDF ricalibra l'RC a
+board non ne monta uno su GPIO32/33). Senza `CONFIG_PM_ENABLE` l'IDF ricalibra l'RC a
 **ogni** ingresso in light sleep (`sleep_low_power_clock_calibration()` in
 `sleep_modes.c` di IDF 5.5), ma lo fa a chip caldo, subito dopo WiFi e refresh:
 durante il sonno il chip si raffredda e l'RC accelera, quindi l'orologio va

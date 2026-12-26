@@ -241,7 +241,7 @@ Punto aperto nel driver (segnalato, non toccato): `writeScreenBuffer(black, colo
   con command set UC, da non confondere (datasheet in `docs/`).
 - 12.48" GDEY1248Z51 (UC8179): 4 CS, 4 BUSY, 2 boost per controller indipendenti; il tag 12.2" ha 1
   CS e 1 boost → argomento per H1. Modello architetturale `GxEPD2_1248c` (ScreenPart).
-- Board: Waveshare ESP32 Driver V3, CS_S su GPIO32 (33 non portato fuori), BUSY_S su GPIO22 (firmware, sketch, documenti)
+- Board: Waveshare ESP32 Driver V3, CS_S su GPIO32, BUSY_S su GPIO22 (firmware, sketch, documenti)
   ([[waveshare_esp32_driver_board]]). Datasheet: D77 = `docs/SSD1677_Rev1.0_2018-11_*.pdf`
   (pagina fisica = stampata − 1), D83 = `docs/SSD1683_Rev1.0_2021-01_*.pdf`; `pdftotext` c'è.
 

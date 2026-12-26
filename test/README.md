@@ -4,7 +4,8 @@ Verificano la logica **pura** di [`Timings.h`](../Timings.h),
 [`Scheduler.h`](../Scheduler.h) e [`Routefinder.h`](../Routefinder.h):
 validazione dei tempi, calcolo delle scadenze e scelta dell'immagine del
 riquadro; l'archivio in RAM di [`CinemaStore.h`](../CinemaStore.h); il
-protocollo di [`Tuya.h`](../Tuya.h), contro un broker finto; e il
+protocollo di [`Tuya.h`](../Tuya.h), contro un broker finto; il campione di
+[`Indoor.h`](../Indoor.h), contro un HS3003 finto; e il
 refresh differenziale, cioè la politica di [`PartialRefresh.h`](../PartialRefresh.h)
 e la macchina a stati del driver
 ([`GxEPD2_SOLUM_Differential.h`](../GxEPD2_SOLUM_ESL/src/GxEPD2_SOLUM_Differential.h)),
@@ -48,7 +49,8 @@ niente ma conta le chiamate, `g_wdtResets`, perchè `Scheduler.h` lo include e a
 il watchdog del loop), per CinemaStore `esp_heap_caps.h`
 (allocazioni su `malloc()`, che il test può far fallire con `g_heapEsaurito`), e per
 Tuya `esp_tls.h`, `esp_crt_bundle.h` (che esiste solo perchè `Tuya.h` lo include per
-nome), `mbedtls/md.h`, `lwip/sockets.h`; **nient'altro**. Gli header del
+nome), `mbedtls/md.h`, `lwip/sockets.h`, e per Indoor `Wire.h`, `driver/gpio.h`
+(anche questo solo per nome) e `HS300x.h`; **nient'altro**. Gli header del
 firmware sono inclusi da `..`, quindi i test esercitano il codice vero: una
 copia non direbbe niente.
 
@@ -92,7 +94,7 @@ multiplo successivo; schema precedente che azzera il namespace; NVS non
 disponibile; schema assente; ripristino dei predefiniti; tetto della cadenza Tuya a
 25 minuti, ricavato dal keepalive, con un valore oltre il tetto respinto da
 `applica()` e riportato al tetto al boot; campione del sensore che scade al secondo
-campione perso per entrambi i sensori; `save()` che ritorna false se una `put*()`
+campione perso, con e senza scadenza propria del sensore; `save()` che ritorna false se una `put*()`
 non scrive, su ogni chiave o su una sola, completando al tentativo successivo.
 
 **`test_scheduler`**: interpretazione della stringa POSIX del fuso e le due
@@ -182,13 +184,22 @@ SUBSCRIBE e attesa), mai più oltre e mai con `TUYA_REQUEST_ACK` a 0, perchè un
 risposta arrivata a radio spenta fa registrare a Tuya un Offline `client_closed`; il
 `code` della risposta si cerca nel corpo intero e non nella copia troncata per il
 log; il SUBACK si controlla per packet id e return code (0x80 = rifiutato, senza
-attendere la conferma e senza bloccare la telemetria). Gira quattro volte: con
-`TUYA_REQUEST_ACK` a 1 e a 0, perchè i due rami hanno sequenze diverse, con
-`INDOOR_SENSOR_BME280` e `INDOOR_SENSOR_BMP280`, che pubblicano sempre le 5
-property con 0 per le grandezze che non misurano (IAQ e accuratezza, col BMP280
-anche l'umidità). Il test dichiara da
+attendere la conferma e senza bloccare la telemetria). Gira due volte, con
+`TUYA_REQUEST_ACK` a 1 e a 0, perchè i due rami hanno sequenze diverse. Il test dichiara da
 sè le guardie di `Env.h`, `Indoor.h` e `Net.h`, che veri tirerebbero dentro
 credenziali, librerie dei sensori e `WiFiClientSecure`.
+
+**`test_indoor`**: [`Indoor.h`](../Indoor.h) con
+[`Sensor_HS3003.h`](../Sensor_HS3003.h), contro un sensore finto che segue il
+protocollo del datasheet ([`stub/HS300x.h`](stub/HS300x.h)): ogni scrittura
+dell'indirizzo avvia una misura, il cui risultato resta "nuovo" finchè non lo si
+legge. Copre la scelta del file con `INDOOR_SENSOR`, il campione sempre della misura
+del ciclo e mai di quella avviata da `begin()`, la durata di una misura tipica (40 ms,
+senza letture mentre il sensore misura), la misura lenta e la richiesta persa sul bus
+recuperate nello stesso ciclo, la misura oltre il limite della libreria scartata senza
+che il suo risultato passi per quello del ciclo dopo, le grandezze non misurate a 0,
+lo scarto di zeri, NaN e valori fuori range, la lettura persa tollerata e la scadenza
+alla seconda, il sensore assente.
 
 **`test_framecrc`**: il confronto del frame con quello già sul vetro
 ([`GxEPD2_SOLUM_FrameCrc.h`](../GxEPD2_SOLUM_ESL/src/GxEPD2_SOLUM_FrameCrc.h)), con
@@ -230,7 +241,7 @@ un handshake fallito e un nome di host troppo lungo.
 ## Cosa NON coprono
 
 Tutto ciò che richiede l'hardware: rendering del pannello, fetch HTTP reali,
-sensore (BME680, BME280 o BMP280, compreso il controllo di `ctrl_hum` del BME280),
+sensori veri (le librerie Bosch, compreso il controllo di `ctrl_hum` del BME280, e HS300x),
 radio, upload del firmware e del wallpaper con la scrittura della
 partizione ([`WallpaperStore.h`](../WallpaperStore.h)), il watchdog del loop reale, e
 per Tuya la rete, il TLS e la verifica del certificato. Non si compila su host

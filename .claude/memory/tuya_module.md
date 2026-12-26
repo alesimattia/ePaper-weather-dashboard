@@ -1,16 +1,14 @@
 ---
 name: Modulo Tuya (TuyaLink su MQTT)
-description: Tuya.h pubblica il sensore Indoor con qualunque sensore, sempre 5 property con 0 per quelle che il sensore non misura (IAQ/acc col BME280, anche RH col BMP280), su TuyaLink con un client MQTT minimale su esp-tls; INVARIANTE dell'offline: connessione aperta dopo il PUBACK, mai DISCONNECT nè PINGREQ, keepalive 1200, rilascio solo a radio spenta in ogni punto che la spegne (wifiOff e Maintenance::chiudi); conferma del cloud solo nei primi publish dopo il boot; formato accettato, device model, catena TLS, Device Logs, task dello scheduler, badge TUYA ERR
+description: Tuya.h pubblica il sensore Indoor con qualunque sensore, sempre 5 property con 0 per quelle che il sensore non misura (già a 0 in Indoor::Sample), su TuyaLink con un client MQTT minimale su esp-tls; INVARIANTE dell'offline: connessione aperta dopo il PUBACK, mai DISCONNECT nè PINGREQ, keepalive 1200, rilascio solo a radio spenta in ogni punto che la spegne (wifiOff e Maintenance::chiudi); conferma del cloud solo nei primi publish dopo il boot; formato accettato, device model, catena TLS, Device Logs, task dello scheduler, badge TUYA ERR
 type: project
 ---
 
 `Tuya.h` (header-only, namespace `Tuya` + `Tuya::detail`) pubblica le cinque
 grandezze di `Indoor::sample()` sul cloud Tuya via **TuyaLink**. `buildPayload()` ha un
-solo formato a 5 property: locali `humidity` (0 con `INDOOR_SENSOR_BMP280`), `iaq` e
-`iaqAccuracy` (0 senza `INDOOR_SENSOR_BME680`); il log "publish ok" resta per sensore e
-stampa solo le grandezze misurate. Test `test_tuya` con `-DINDOOR_SENSOR_BME280` e
-`-DINDOOR_SENSOR_BMP280`, suite intera: lo stub di `Sample` tiene tutti i campi con valori non
-nulli, quindi il confronto del payload prova che escono gli 0. REGOLE DELL'UTENTE: i dati vanno
+solo formato a 5 property coi campi di `Sample`, che valgono già 0 per le grandezze non misurate
+([[bme680_precisione_e_tipi]]): `Tuya.h` non dipende dal sensore scelto. Il log "publish ok" stampa
+i cinque valori inviati. Gli 0 li prova `test_indoor`. REGOLE DELL'UTENTE: i dati vanno
 a Tuya con qualunque sensore collegato (mai disattivare la telemetria per un sensore con meno
 grandezze) e le grandezze che il sensore non misura si inviano con valore 0, mai omesse. Il canale MQTT
 che Tuya offre per hardware non suo. Il dispositivo si associa all'app Android

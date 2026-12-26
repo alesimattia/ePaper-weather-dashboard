@@ -1,6 +1,6 @@
 ---
 name: Cautela su modifiche al firmware Arduino
-description: I file Arduino in A:\epd\ root sono il firmware ESP32 in produzione - modifiche solo su richiesta esplicita
+description: I file Arduino in A:\epd\ root sono il firmware ESP32 in produzione
 type: feedback
 ---
 

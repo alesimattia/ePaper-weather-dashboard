@@ -1,60 +1,79 @@
 ---
-name: Sensore Indoor (BME680, BME280 o BMP280) - selezione, precisione e tipi
-description: un #define in Indoor.h sceglie BME680 (BSEC), BME280 o BMP280 (Adafruit forced); cosa si spegne col BME280 e col BMP280 (umidità: campo, riga del riquadro, property Tuya) e come; guasto I2C silenzioso di Adafruit, controllo di range con pressione NaN scartata e ctrl_hum riletto a ogni poll per riconoscere un reset del chip; scadenza del campione a un periodo e mezzo; BSEC espone ogni output come float generico; risoluzione e accuratezza da datasheet, i tipi di Indoor::Sample (campi IAQ solo BME680) e le riduzioni solo al display
+name: Sensore Indoor (BME680, BME280, BMP280 o HS3003) - selezione, precisione e tipi
+description: un solo #define INDOOR_SENSOR <modello> in Indoor.h include Sensor_<modello>.h e la sola libreria di quel sensore; contratto dei file Sensor_*, HAS_HUMIDITY/HAS_PRESSURE/HAS_IAQ nei consumatori, NEXT_POLL; HS3003 (libreria HS300x di Döbler, non Arduino_HS300x; begin() avvia una misura, lettura con le funzioni native: svuota, avvia, 40 ms, poi getMeasurement() o readMeasurement(); 400 kHz massimi, Modulino V0.5+ ha un altro sensore); guasto I2C silenzioso di Adafruit, controllo di range unico, ctrl_hum riletto col BME280; scadenza del campione a un periodo e mezzo; BSEC espone ogni output come float generico; risoluzione e accuratezza da datasheet, i tipi di Indoor::Sample e le riduzioni solo al display
 type: reference
 ---
 
-## Selezione del sensore (Indoor.h)
+## Selezione del sensore
 
-- Uno e uno solo fra `INDOOR_SENSOR_BME680`, `INDOOR_SENSOR_BME280`, `INDOOR_SENSOR_BMP280`
-  in testa a `Indoor.h` (attivo: BMP280, ID 0x58 a 0x76, clock max misurato 1 MHz); controllo
-  `defined(A) + defined(B) + defined(C) != 1` → `#error`. Catena `#ifdef BME680` /
-  `#elif defined(BME280)` / `#else` (= BMP280) in include, `detail`, `begin()`, `poll()`.
-  I consumatori testano direttamente i define, nessuna macro di capacità: IAQ con
-  `#ifdef INDOOR_SENSOR_BME680` (`Weather.h`, `Tuya.h`, `.ino` per l'hook), umidità con
-  `INDOOR_SENSOR_BMP280` (`Weather.h`, `Tuya.h`). `tools/layout_preview.py` NON legge il
-  define: disegna sempre il riquadro del BME680 (umidità, IAQ, badge TUYA ERR), per regola
-  dell'utente in CLAUDE.md: le anteprime mostrano tutte le funzionalità del software, e un
-  cambio di sensore non le rigenera.
-- `INDOOR_I2C_ADDR` per sensore = SDO del modulo: 0x76 BMP280 (modulo in uso), 0x77 BME680 e
-  BME280. Macro comuni: `INDOOR_SDA_PIN` 21, `INDOOR_SCL_PIN` 16, `INDOOR_I2C_CLOCK_HZ`
-  400 kHz; tag di log `INDOOR_TAG`. `I2C_DEBUG` 0 (acceso solo nel bring-up di un sensore).
-- `#include <bsec2.h>` dentro `#ifdef`: arduino-cli scopre le librerie con `g++ -E`
-  (prova in `.build/includes.cache`, voci `missing_include_h`), quindi col BME280
-  entra solo la libreria del sensore scelto. Misurato sul Mac (core 3.3.x, stessa
-  configurazione): BMP280 1498468 B flash / 82192 B DRAM statica, BME280 1514176 / 83496,
-  BME680 1564112 / 88240.
-- Col BME280: campi `iaq`/`iaqAccuracy` di `Sample` assenti (uso non protetto = errore di
-  compilazione); riquadro con pressione in riga 3 (con entrambi i sensori) e riga 4
-  vuota (IAQ in riga 4 solo BME680); Tuya con IAQ e accuratezza a 0; nessuna NVS; niente
-  `msUntilNextPoll()`, quindi l'hook `msUntilSensorPoll` non si registra e lo scheduler
-  tiene il ciclo interno e non sveglia di notte, vedi [[scheduler_task_table]].
-- Restano senza `#ifdef` perchè inutilizzati non costano: `shownIaq()`, `iaqLabel()`,
-  `INDOOR_ICON_AIR_QUALITY`, `INDOOR_ICON_HUMIDITY` col BMP280, le costanti `BSEC_*` di
-  `Timings.h` (da cui deriva `CYCLE_S`).
+- `Indoor.h`: `#define INDOOR_SENSOR BME680` (attivo) sotto `#ifndef`, così test e build lo passano con
+  `-DINDOOR_SENSOR=HS3003`. `#include INDOOR_HEADER(INDOOR_SENSOR)` → `Sensor_<modello>.h` nella root;
+  nome senza file = errore `Sensor_X.h: No such file`. Scelta dell'utente: un file per sensore.
+- L'include calcolato va bene solo per il file locale: arduino-cli trova la libreria mancante con una regex
+  sulla riga `#include <...>` dell'errore di g++, quindi l'`#include` della libreria dentro `Sensor_*.h` deve
+  restare letterale.
+- Contratto di `Sensor_<modello>.h` (scritto in `Indoor.h` sopra l'include): libreria, `INDOOR_TAG`,
+  `INDOOR_I2C_ADDR`, `Indoor::HAS_HUMIDITY/HAS_PRESSURE/HAS_IAQ`, `Indoor::NEXT_POLL` (puntatore, `nullptr`
+  senza scadenza propria), `detail::BOSCH_ID` (`{}` se non Bosch), `startSensor(addr)`, `readSensor(Reading&)`,
+  `sampleAccepted(const Reading&)` (solo il BME680 ci salva lo stato BSEC). Vanno definiti tutti: `if constexpr`
+  fuori da un template non evita la ricerca del nome.
+- Regola dell'utente: la misura la innesca solo `Indoor::poll()` in `Indoor.h`; richiesta, attesa e lettura
+  specifiche stanno nella `readSensor()` del `Sensor_*.h`, usando il più possibile le funzioni native della
+  libreria (niente cicli di attesa o timeout propri se la libreria li ha).
+- Comune in `Indoor.h`: `Reading` (float a `NAN` se non misurati), `inRange()`, `Sample`, `begin()`, `poll()`,
+  `expireIfStale()`, `shown*()`, `I2C_DEBUG`. Pin e clock (`INDOOR_SDA_PIN`, `INDOOR_SCL_PIN`,
+  `INDOOR_I2C_CLOCK_HZ` 400 kHz) uguali per ogni sensore.
+- I consumatori non nominano il sensore: `Weather.h` usa `if constexpr (Indoor::HAS_*)`, `Tuya.h` niente (gli 0
+  sono già in `Sample`), il `.ino` assegna `hooks.msUntilSensorPoll = Indoor::NEXT_POLL`.
+  `tools/layout_preview.py` NON legge il define: disegna sempre il riquadro del BME680 (umidità, IAQ, badge
+  TUYA ERR), per regola dell'utente in CLAUDE.md; un cambio di sensore non rigenera le anteprime.
+- Range unico in `inRange()`: T in (-40, 85] °C, RH 0..100, P 300..1100 sulle sole grandezze misurate; i
+  confronti scartano il NaN; -40 °C esatti esclusi perchè sono la lettura di soli zeri dell'HS3003.
+- Senza scadenza propria (tutti tranne il BME680): ciclo interno, nessun risveglio di notte, nessuna NVS, vedi
+  [[scheduler_task_table]].
+- Flash / DRAM statica sul 9.7" (Mac, core 3.3.13, con `Env_template.h`; l'`Env.h` vero aggiunge ~200 B di flash): BME680 1561964 / 80040, BME280 1511896 / 79400, BMP280
+  1510856 / 79376, HS3003 1506360 / 79336.
+- `I2C_DEBUG` 0 (acceso solo nel bring-up): coi Bosch indirizzi 0x76/0x77, chip ID 0xD0 (0x61 / 0x60 / 0x58) e
+  clock massimo dal blocco `BOSCH_ID`; con l'HS3003 solo livelli delle linee e presenza.
+
+## HS3003 (HS300x 1.0.0 di P. Döbler)
+
+- Modulo: Arduino Modulino Thermo V0.4 o precedente (chip argentato, 0x44 fisso). Dalla V0.5 monta un GXHT30C
+  (nero, 0x45, compatibile SHT3x), non supportato: servirebbe un altro `Sensor_*.h` con la libreria SHT31.
+- `Arduino_HS300x` scartata: legge i bit di stato dai 2 MSB della temperatura invece che dal primo byte
+  dell'umidità, quindi non riconosce un dato stale; inoltre misura una volta per grandezza.
+- Clock massimo 400 kHz (datasheet Renesas); l'"1 MHz" del PDF Arduino vale per il GXHT30C. Nessuna delle due
+  librerie imposta il clock.
+- Protocollo: scrittura del solo indirizzo = richiesta di misura; 14 bit T+RH 33,9-34,1 ms tipici, massimo non
+  dichiarato; stato 00 = mai letto, 01 = già letto. Nessun CRC, chip ID solo nei 10 ms dopo l'accensione.
+- `readSensor()`: `isMeasurementReady()` a vuoto, `startMeasurement()`, `delay(40)`, poi `isMeasurementReady() ?
+  getMeasurement() : readMeasurement()`. Tipico 40 ms e 3 transazioni; misura lenta o richiesta persa recuperate
+  nello stesso ciclo; senza risposta ~140 ms e `NAN`, scartato da `inRange()`.
+- **Trappola**: `HS300x::begin()` e la sonda di `Wire` scrivono il solo indirizzo, quindi lasciano un risultato
+  mai letto; `readMeasurement()` da sola legge subito dopo la richiesta e lo prende per nuovo, a ogni ciclo quello
+  di 5 minuti prima. L'attesa evita il dato vecchio (la misura nuova sovrascrive il residuo), la lettura a vuoto lo
+  evita quando la misura tarda o la richiesta si perde.
+- Svuotare e poi chiamare subito `readMeasurement()` è corretto da datasheet (§6.6: i bit di stato servono a
+  questo) ma scartato: ~37 letture a passo di 1 ms anche a cavallo della fine misura, dove il datasheet non dice se
+  la lettura consuma il dato nuovo. `Arduino_HS300x` fa lo stesso schema scelto qui (35 ms, poi controlli).
+- HS300x 1.0.0 è l'unica versione pubblicata. Col core 3.3.13 la scrittura vuota è `i2c_master_probe()` (START,
+  indirizzo, STOP a 100 kHz), cioè la richiesta di misura; `delay(n)` dura fra n-1 e n ms.
+- Lo protegge `test/test_indoor.cpp` (HS3003 finto in `test/stub/HS300x.h`, con misura lenta e richieste perse).
+- Riquadro: T riga 1, RH riga 2, righe 3-4 vuote. Datasheet: T ±0,25 °C (0-70 °C), RH ±2,5 %RH (20-80 %RH).
 
 ## BMP280 (Adafruit BMP280 3.0.0)
 
-- `Sample` senza `humidity` (uso non protetto = errore di compilazione); dimensione 16 B
-  come col BME280 (il padding assorbe il byte). Riquadro Interno: T in riga 1, pressione
-  sale in riga 2 (`pressureBaseline` in `renderIndoorBox()`), righe 3-4 vuote.
-- Tuya riceve le 5 property con umidità, IAQ e accuratezza a 0 (log "publish ok: T P"):
-  per regola dell'utente la telemetria va su Tuya con qualunque sensore, e le grandezze non
-  misurate valgono 0. Vedi [[tuya_module]].
+- Senza umidità: T in riga 1, pressione in riga 2, righe 3-4 vuote; `Sample.humidity` 0.
+- Tuya riceve sempre le 5 property con 0 per le grandezze non misurate, per regola dell'utente e con qualunque
+  sensore. Vedi [[tuya_module]].
 - `bmp.begin(addr)` (chip ID atteso `BMP280_CHIPID` 0x58; 0x56/0x57 sono campioni) poi
-  `setSampling(MODE_FORCED, X1, X1, FILTER_OFF)` direttamente in `begin()`.
+  `setSampling(MODE_FORCED, X1, X1, FILTER_OFF)` in `startSensor()`.
 - Nessun controllo di reset: `takeForcedMeasurement()` riscrive l'intero `ctrl_meas`
   (osrs_t, osrs_p, mode) da `_measReg` a ogni misura, e `config` a reset = filtro spento e
   t_sb 0, cioè quanto impostato. Stesso guasto I2C silenzioso di Adafruit BME280
   (`read8/read24` ignorano l'esito; su bus morto STATUS letto = 0xF3, bit 0x08 a zero,
-  quindi il while di attesa esce): `poll()` usa lo stesso range −40..85 °C / 300..1100 hPa.
-- Diagnostica I2C: `CHIP_ID` = `BMP280_CHIPID`, `CALIB_REG` = `BMP280_REGISTER_DIG_T1`
-  (0x88), `CALIB_LEN` 24, come il BME280.
-- Diagnostica `I2C_DEBUG` comune ai tre: indirizzi 0x76/0x77 e registro chip ID 0xD0
-  uguali; per sensore `CHIP_ID` (0x61 / 0x60 / 0x58), `CALIB_REG`/`CALIB_LEN`
-  (BME68X_COEFF1 23 B / 0x88 24 B = trim dig_T1..dig_P9 per BME280 e BMP280). Un modulo
-  venduto come BME280 che logga chip ID 0x58 è un BMP280: va selezionato
-  `INDOOR_SENSOR_BMP280`.
+  quindi il while di attesa esce): la lettura la scarta `inRange()`.
+- Un modulo venduto come BME280 che logga chip ID 0x58 è un BMP280: va impostato `INDOOR_SENSOR BMP280`.
 
 ## BME280 con Adafruit BME280 2.3.0
 
@@ -66,19 +85,15 @@ type: reference
 - **Guasto I2C silenzioso**: `read8/read16/read24` ignorano l'esito di
   `write_then_read` e restituiscono il buffer non riempito (byte 0 = indirizzo del
   registro). `takeForcedMeasurement()` ritorna true a bus morto (stato letto 0xF3, bit
-  0x08 a zero). La temperatura che ne esce è ~+180 °C: `poll()` scarta letture fuori
-  da −40..85 °C o 300..1100 hPa e chiama `expireIfStale()`. La pressione si scrive come
-  negazione dell'intervallo valido, così anche un NaN viene scartato (ogni confronto con NaN è
-  falso). L'umidità ha lo stesso controllo (0..100 %, negazione anti-NaN): la libreria la
-  limita già a 0..100 ma può restituire NaN.
+  0x08 a zero). La temperatura che ne esce è ~+180 °C e la scarta `inRange()`.
 - **Reset del chip da sè**: la libreria Adafruit non rilegge mai il registro `ctrl_hum`
   (0xF2) e tiene la configurazione in una copia software. Un reset del sensore riporta a zero
   il sovracampionamento dell'umidità (umidità saltata), ma la libreria dà NaN sull'umidità solo
   per la propria configurazione, quindi non se ne accorge e il chip risponde con un valore
-  plausibile ma falso. `poll()` rilegge `ctrl_hum` via Wire a ogni poll, all'indirizzo con cui
+  plausibile ma falso. `readSensor()` rilegge `ctrl_hum` via Wire a ogni poll, all'indirizzo con cui
   il sensore è stato avviato: una lettura I2C fallita scarta la lettura; i bit 2..0 diversi da
   X1 (reset avvenuto) riapplicano il campionamento con `applySampling()` e scartano la lettura,
-  che riparte al ciclo dopo. In entrambi i casi chiama `expireIfStale()`.
+  che riparte al ciclo dopo.
 - Forced X1: misura ~10 ms, nessun autoriscaldamento a 1/300 Hz, temperatura non
   compensata. Datasheet: T ±0,5 °C a 25 °C, RH ±3 %RH, P assoluta ±1 hPa e relativa
   ±0,12 hPa; risoluzione a x1: T 0,005 °C, P 2,62 Pa.
@@ -147,11 +162,11 @@ per tendenza.
 float    temperature;   // unico con decimale significativo
 uint8_t  humidity;      // 0-100, arrotondata
 uint16_t pressure;      // mBar, numericamente identici agli hPa
-uint16_t iaq;           // 0-500, solo con INDOOR_SENSOR_BME680
-uint8_t  iaqAccuracy;   // 0-3,   solo con INDOOR_SENSOR_BME680
+uint16_t iaq;           // 0-500
+uint8_t  iaqAccuracy;   // 0-3
 ```
 
-La struct misura **20 byte** col BME680 (verificato con `static_assert`), 16 col BME280, contro i 28 che
+I campi ci sono con ogni sensore, a 0 se non misurati. La struct misura **20 byte**, contro i 28 che
 occuperebbe con quattro float. Il guadagno di memoria è simbolico, perchè
 l'istanza è una sola. I tipi interi fissano la risoluzione che serve (1 %RH, 1 mBar,
 1 punto IAQ), non quella che il sensore supporta: per umidità e pressione scartano
@@ -159,15 +174,11 @@ cifre che sarebbero misura.
 
 Due conseguenze pratiche:
 
-- la conversione a intero avviene in `applyOutputs()`, sulle uscite lette con
-  `getOutputs()` dopo `run()`, e passa da un helper che
-  **scarta il NaN**, perchè `lroundf()` su NaN ha comportamento indefinito e
-  dentro un campo intero un valore arbitrario non è più distinguibile da una
-  misura vera, mentre in un float resterebbe riconoscibile;
-- `applyOutputs()` compone il campione in una copia e lo scarta intero (ritorna false,
-  `poll()` chiama `expireIfStale()`, log `[BME680] lettura fallita: T RH P`) con T fuori da
-  −40..85 °C, RH fuori da 0..100 % o P fuori da 300..1100 hPa, stesso range e stessa
-  negazione anti-NaN (su RH e P) di BME280/BMP280; l'IAQ non ha controllo;
+- la conversione a intero avviene in `poll()` con `toRounded()`, che
+  **porta il NaN a 0**, perchè `lroundf()` su NaN ha comportamento indefinito: è anche ciò che azzera
+  le grandezze non misurate;
+- un campione con una sola grandezza fuori range si scarta intero (log `[<TAG>] lettura fallita: T RH P`, poi
+  `expireIfStale()`); l'IAQ non ha controllo;
 - **1 hPa = 1 mBar**: l'unità mostrata è una scelta di etichetta, non di calcolo. Col
   BME680 il valore arriva già in hPa da bsec2; le librerie Adafruit restituiscono Pa.
 

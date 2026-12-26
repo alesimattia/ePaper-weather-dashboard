@@ -1,6 +1,6 @@
 ---
 name: Waveshare E-Paper ESP32 Driver Board V3 (hardware di bring-up)
-description: Caratteristiche verificate sullo schematico della board usata per pilotare i pannelli SOLUM - pinout dell'interfaccia e-paper, HSPI con SCK e MOSI scambiati, MISO 12 dummy perchè il FPC non ha un SDO separato, lettura da SDA = GPIO14, header J3/J4 con piedinatura DevKitC e GPIO33 su J3 pin 8 (da confermare sulla serigrafia), quali GPIO restano liberi per un secondo controller, switch n.1 = resistenza di sense del booster (A=3R / B=0.47R), caveat di estrazione del PDF
+description: Caratteristiche verificate sullo schematico della board usata per pilotare i pannelli SOLUM - pinout dell'interfaccia e-paper, HSPI con SCK e MOSI scambiati, MISO 12 dummy perchè il FPC non ha un SDO separato, lettura da SDA = GPIO14, header J3/J4 con piedinatura DevKitC e GPIO33/36/39 liberi su J3 pin 8/3/4, quali GPIO restano liberi per un secondo controller, switch n.1 = resistenza di sense del booster (A=3R / B=0.47R), caveat di estrazione del PDF
 type: reference
 ---
 
@@ -57,7 +57,7 @@ controller del 12.2" ([[gxepd2_122c_driver]]).
 basso al boot non fa danni, ed è la condizione in cui lo lascia l'uso come dummy. Se invece ci si
 collega un SDO vero, verificare che al reset non sia forzato alto: in quel caso l'ESP32 non parte.
 
-## Header di espansione: GPIO33 c'è, su J3 pin 8 (da confermare sulla serigrafia)
+## Header di espansione: GPIO33 su J3 pin 8, 36 e 39 su J3 pin 3 e 4
 
 Netlist con de-raddoppio **per token** (`pdftotext -raw`, un token è raddoppiato se ogni carattere
 pari è uguale al successivo) e coppie pin header / pin modulo: è la piedinatura delle DevKitC.
@@ -71,18 +71,18 @@ J4: 1 GND, 2 IO23, 3 IO22, 4 U0TX, 5 U0RX, 6 IO21, 7 GND, 8 IO19, 9 IO18, 10 IO5
 
 IO33 = J3 pin 8 = pin 9 del modulo WROOM-32E, che è proprio IO33. La conclusione "33 non portato
 fuori" veniva dal de-raddoppio **per carattere**, che trasforma `IIOO3333` in `IO3` (la lista di
-allora conteneva un "3" e nessun 33). Conferma fisica: serigrafia dell'header o continuità fra J3
-pin 8 e il pin 9 del modulo. `PIN_CS_S` resta su **GPIO32** in `Layout_122c.h` e nei documenti del
-submodule; funziona comunque, il 33 è un'alternativa. Il `CLAUDE.md` del progetto dice ancora che il
-33 non è portato fuori.
+allora conteneva un "3" e nessun 33). Riletto a occhio sulla pagina 1 dello schematico renderizzata: J3
+pin 8 = IO33, 3 = SVP, 4 = SVN, e le tre net vanno solo dal modulo all'header, quindi sono libere. Sulla
+board fisica non è stato misurato. `PIN_CS_S` sta su **GPIO32** in `Layout_122c.h` e nei documenti del
+submodule; il 33 è un'alternativa equivalente.
 
 ## GPIO liberi per un secondo controller
 
 | Uso | Pin | Perchè |
 |---|---|---|
 | **CS_S (in uso)** | **32** | output-capable, sull'header, **una sola occorrenza nello schematico** cioè non usato da nient'altro, e adiacente al 35 |
-| CS_S alternative | 4 | libero e output-capable (16/17 pure, essendo WROOM senza PSRAM, ma tenerli di riserva) |
-| cablaggio consigliato del sensore Indoor (BME680 o BME280) | 21, 16 | liberi sulla board; il firmware ci mette SDA e SCL del sensore (`INDOOR_SDA_PIN` 21 / `INDOOR_SCL_PIN` 16 in `Indoor.h`; il 16 è utilizzabile perchè il modulo non ha PSRAM), ma è solo il cablaggio consigliato: l'I2C dell'ESP32 si instrada su qualunque pin I/O, quindi il sensore si sposta se servono questi pin |
+| CS_S alternative | 4, 33 | liberi e output-capable (16 pure, essendo WROOM senza PSRAM, ma tenerlo di riserva) |
+| cablaggio consigliato del sensore Indoor | 17, 21 | liberi sulla board; il firmware ci mette SDA e SCL del sensore (`INDOOR_SDA_PIN` 17 / `INDOOR_SCL_PIN` 21 in `Indoor.h`; il 17 è utilizzabile perchè il modulo non ha PSRAM), ma è solo il cablaggio consigliato: l'I2C dell'ESP32 si instrada su qualunque pin I/O, quindi il sensore si sposta se servono questi pin |
 | BUSY_S | **22** (`Layout_122c.h`, sketch `dual_panel_finder`, `cable_linking.html`) | serve un pin col **pull-down interno**: un BUSY scollegato o aperto (lo slave in cascade lo lascia aperto) va letto "libero", e 34..39 sono input-only **senza pull**, quindi leggerebbero a caso |
 | da evitare | 0, 2, 12 | pin di strapping (boot mode, flash voltage) |
 | liberi ma da tenere di riserva | 5, 18, 19, 23 | sono i pin VSPI: liberi su questa board, ma è il bus che si usa per aggiungere periferiche SPI (una SD, per esempio), quindi conviene non occuparli |

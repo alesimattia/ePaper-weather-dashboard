@@ -908,11 +908,11 @@ namespace Weather
 
     /**
      * Disegna il contenuto del riquadro Interno con i dati del sensore:
-     * temperatura, umidità e pressione nelle prime tre righe, e col BME680 la
-     * qualità dell'aria con il pedice di accuratezza in quarta. Col BMP280,
-     * che non misura l'umidità, la sua riga non c'è e la pressione sale in
-     * seconda. Tutto in nero perchè i valori cambiano a ogni ciclo e un testo
-     * rosso impedirebbe il refresh parziale.
+     * temperatura, umidità e pressione nelle prime tre righe, e in quarta la
+     * qualità dell'aria con il pedice di accuratezza. Le righe delle grandezze
+     * che il sensore non misura (Indoor::HAS_*) non ci sono, e senza umidità la
+     * pressione sale in seconda. Tutto in nero perchè i valori cambiano a ogni
+     * ciclo e un testo rosso impedirebbe il refresh parziale.
      * Temperatura e umidità in FONT_LARGE, pressione in FONT_BODY perchè
      * secondaria, l'IAQ in FONT_BODY perchè "Mediocre 500" in FONT_LARGE non
      * entra, e in FONT_SMALL quando anche in FONT_BODY sborderebbe dal
@@ -944,61 +944,65 @@ namespace Weather
       }
 
       int16_t endX;
-#ifdef INDOOR_SENSOR_BMP280
-      const int16_t pressureBaseline = Layout::INDOOR_ROW2_BASELINE;
-#else
-      // Umidità, con il "%" in FONT_SMALL accanto al valore.
-      if (s.valid) snprintf(buf, sizeof(buf), "%u", (unsigned)s.humidity);
-      else         strcpy(buf, "--");
-      endX = drawIndoorRow(INDOOR_ICON_HUMIDITY, buf, iconX, Layout::INDOOR_ROW2_BASELINE, GxEPD_BLACK);
-      if (s.valid)
+      if constexpr (Indoor::HAS_HUMIDITY)
       {
-        display.setFont(Layout::FONT_SMALL);
-        Graphics::drawLeftAligned("%", endX + Layout::INDOOR_UNIT_GAP, Layout::INDOOR_ROW2_BASELINE, GxEPD_BLACK);
-      }
-      const int16_t pressureBaseline = Layout::INDOOR_ROW3_BASELINE;
-#endif
-
-      // Pressione in FONT_BODY, secondaria rispetto a temperatura e umidità,
-      // con "mBar" in FONT_SMALL accanto al valore.
-      display.setFont(Layout::FONT_BODY);
-      if (s.valid) snprintf(buf, sizeof(buf), "%u", (unsigned)Indoor::shownPressure(s.pressure));
-      else         strcpy(buf, "--");
-      endX = drawIndoorRow(INDOOR_ICON_PRESSURE, buf, iconX, pressureBaseline, GxEPD_BLACK);
-      if (s.valid)
-      {
-        display.setFont(Layout::FONT_SMALL);
-        Graphics::drawLeftAligned("mBar", endX + Layout::INDOOR_UNIT_GAP, pressureBaseline, GxEPD_BLACK);
-      }
-
-#ifdef INDOOR_SENSOR_BME680
-      // Qualità dell'aria: etichetta e indice, con l'accuratezza come pedice.
-      // Se il pedice, che parte dal cursore dopo il testo, supera il margine
-      // destro del riquadro, il testo ripiega su FONT_SMALL come le righe dei
-      // blocchi meteo.
-      char accStr[4];
-      snprintf(accStr, sizeof(accStr), "%u", (unsigned)s.iaqAccuracy);
-      display.setFont(Layout::FONT_SMALL);
-      const int16_t subscriptW = Layout::INDOOR_UNIT_GAP + Graphics::textWidth(accStr);
-      display.setFont(Layout::FONT_BODY);
-      if (s.valid)
-      {
-        // Etichetta e numero dallo stesso valore arrotondato: restano coerenti.
-        const uint16_t iaqShown = Indoor::shownIaq(s.iaq);
-        snprintf(buf, sizeof(buf), "%s %u", Indoor::iaqLabel(iaqShown), (unsigned)iaqShown);
-        if (Graphics::cursorEndX(buf, textX, Layout::FONT_BODY) + subscriptW
-            > Layout::INDOOR_X + Layout::INDOOR_W - Layout::BOX_PAD)
+        // Umidità, con il "%" in FONT_SMALL accanto al valore.
+        if (s.valid) snprintf(buf, sizeof(buf), "%u", (unsigned)s.humidity);
+        else         strcpy(buf, "--");
+        endX = drawIndoorRow(INDOOR_ICON_HUMIDITY, buf, iconX, Layout::INDOOR_ROW2_BASELINE, GxEPD_BLACK);
+        if (s.valid)
+        {
           display.setFont(Layout::FONT_SMALL);
+          Graphics::drawLeftAligned("%", endX + Layout::INDOOR_UNIT_GAP, Layout::INDOOR_ROW2_BASELINE, GxEPD_BLACK);
+        }
       }
-      else strcpy(buf, "--");
-      endX = drawIndoorRow(INDOOR_ICON_AIR_QUALITY, buf, iconX, Layout::INDOOR_ROW4_BASELINE, GxEPD_BLACK);
-      if (s.valid)
+
+      if constexpr (Indoor::HAS_PRESSURE)
       {
-        display.setFont(Layout::FONT_SMALL);
-        Graphics::drawLeftAligned(accStr, endX + Layout::INDOOR_UNIT_GAP,
-                                  Layout::INDOOR_ROW4_BASELINE + Layout::INDOOR_SUBSCRIPT_DROP, GxEPD_BLACK);
+        // Pressione in FONT_BODY, secondaria rispetto a temperatura e umidità,
+        // con "mBar" in FONT_SMALL accanto al valore.
+        const int16_t pressureBaseline = Indoor::HAS_HUMIDITY ? Layout::INDOOR_ROW3_BASELINE
+                                                              : Layout::INDOOR_ROW2_BASELINE;
+        display.setFont(Layout::FONT_BODY);
+        if (s.valid) snprintf(buf, sizeof(buf), "%u", (unsigned)Indoor::shownPressure(s.pressure));
+        else         strcpy(buf, "--");
+        endX = drawIndoorRow(INDOOR_ICON_PRESSURE, buf, iconX, pressureBaseline, GxEPD_BLACK);
+        if (s.valid)
+        {
+          display.setFont(Layout::FONT_SMALL);
+          Graphics::drawLeftAligned("mBar", endX + Layout::INDOOR_UNIT_GAP, pressureBaseline, GxEPD_BLACK);
+        }
       }
-#endif
+
+      if constexpr (Indoor::HAS_IAQ)
+      {
+        // Qualità dell'aria: etichetta e indice, con l'accuratezza come pedice.
+        // Se il pedice, che parte dal cursore dopo il testo, supera il margine
+        // destro del riquadro, il testo ripiega su FONT_SMALL come le righe dei
+        // blocchi meteo.
+        char accStr[4];
+        snprintf(accStr, sizeof(accStr), "%u", (unsigned)s.iaqAccuracy);
+        display.setFont(Layout::FONT_SMALL);
+        const int16_t subscriptW = Layout::INDOOR_UNIT_GAP + Graphics::textWidth(accStr);
+        display.setFont(Layout::FONT_BODY);
+        if (s.valid)
+        {
+          // Etichetta e numero dallo stesso valore arrotondato: restano coerenti.
+          const uint16_t iaqShown = Indoor::shownIaq(s.iaq);
+          snprintf(buf, sizeof(buf), "%s %u", Indoor::iaqLabel(iaqShown), (unsigned)iaqShown);
+          if (Graphics::cursorEndX(buf, textX, Layout::FONT_BODY) + subscriptW
+              > Layout::INDOOR_X + Layout::INDOOR_W - Layout::BOX_PAD)
+            display.setFont(Layout::FONT_SMALL);
+        }
+        else strcpy(buf, "--");
+        endX = drawIndoorRow(INDOOR_ICON_AIR_QUALITY, buf, iconX, Layout::INDOOR_ROW4_BASELINE, GxEPD_BLACK);
+        if (s.valid)
+        {
+          display.setFont(Layout::FONT_SMALL);
+          Graphics::drawLeftAligned(accStr, endX + Layout::INDOOR_UNIT_GAP,
+                                    Layout::INDOOR_ROW4_BASELINE + Layout::INDOOR_SUBSCRIPT_DROP, GxEPD_BLACK);
+        }
+      }
     }
 
     /**

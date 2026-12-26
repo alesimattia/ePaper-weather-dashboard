@@ -70,8 +70,8 @@ costruzione del display. Campi in ordine: `cs, dc, rst, busy, cs2, busy2` (i pin
 stanno nella struct); `-1` significa assente e i campi non passati lo prendono dal default member
 initializer (serve C++14+, il core ESP32 compila a gnu++17). Ogni driver ha un
 `explicit Driver(const GxEPD2_SOLUM_Pins&)` che delega al proprio costruttore nativo leggendo i
-campi che gli servono. Su questa board il CS del secondo controller del 12.2" è il GPIO 32 e non il
-33, che non è portato fuori: vedi [[waveshare_esp32_driver_board]] e [[gxepd2_122c_driver]].
+campi che gli servono. Su questa board il CS del secondo controller del 12.2" è il GPIO 32
+(anche il 33 è libero): vedi [[waveshare_esp32_driver_board]] e [[gxepd2_122c_driver]].
 
 **Contratto di `GxEPDImage.h`.** Il namespace e il template `showImage()` sono **unici** per la
 libreria, non duplicati per driver: due header driver possono stare nella stessa translation unit.

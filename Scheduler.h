@@ -20,8 +20,8 @@
  * scarto massimo del 6,25% (guida Bosch AN011), e non si lascia nè anticipare
  * nè rimandare: è quindi lui a scandire il tempo, e tutto il resto si conta in
  * cicli. Senza sensore il ciclo è interno e dura lo stesso CYCLE_S. Lo è anche
- * con un sensore senza scadenza propria, come il BME280, che non registra
- * msUntilSensorPoll: si legge all'inizio di ogni ciclo dentro la fascia WiFi.
+ * con un sensore senza scadenza propria, cioè ogni altro, che lascia
+ * msUntilSensorPoll a nullptr: si legge all'inizio di ogni ciclo dentro la fascia WiFi.
  * Ogni ciclo esegue tre passi, sempre in quest'ordine:
  *
  *   1. sensore: l'interrogazione, così ciò che segue usa il campione nuovo;
@@ -136,7 +136,7 @@ namespace Scheduler
    * interno, ogni CYCLE_S dall'inizio del precedente.
    * Anche msUntilSensorPoll è opzionale e dice se il sensore ha una scadenza
    * propria. Se c'è (BSEC) è l'orologio del ciclo e pollSensor() si chiama a
-   * ogni ciclo, anche di notte. Se manca (BME280) il ciclo è interno e
+   * ogni ciclo, anche di notte. Se è nullptr (altri sensori) il ciclo è interno e
    * pollSensor() si chiama solo all'inizio dei cicli dentro la fascia WiFi.
    */
   struct Hooks
@@ -739,7 +739,7 @@ namespace Scheduler
    * Millisecondi al prossimo evento: la scadenza esatta del sensore quando è
    * attivo e ne ha una, senza pavimento, perchè un poll in ritardo oltre il
    * 6,25% blocca l'accuratezza di BSEC; altrimenti (nessun sensore, o un
-   * sensore senza scadenza come il BME280) la fine del ciclo dentro la fascia
+   * sensore senza scadenza propria) la fine del ciclo dentro la fascia
    * e l'apertura della fascia fuori. Il tetto SLEEP_MAX_S è solo una guardia.
    */
   inline uint32_t msUntilNextEvent(const char** who)

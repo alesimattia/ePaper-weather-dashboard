@@ -1,5 +1,5 @@
 /**
- * Verifica di Tuya.h: il client MQTT minimale che pubblica il BME680 sul cloud
+ * Verifica di Tuya.h: il client MQTT minimale che pubblica il sensore Indoor sul cloud
  * Tuya. Include l'header VERO del firmware, con un esp-tls finto che fa da
  * broker scriptabile (stub/esp_tls.h) e un HMAC-SHA256 indipendente
  * (stub/mbedtls/md.h).
@@ -17,8 +17,8 @@
  * Non si verifica la rete nè il TLS: quelli si provano solo sul dispositivo.
  *
  * Il test gira con TUYA_REQUEST_ACK a 1 (come il .ino) e a 0, perchè i due
- * rami hanno sequenze di pacchetti diverse, poi col BME280 e col BMP280, che
- * pubblicano a 0 le grandezze che non misurano.
+ * rami hanno sequenze di pacchetti diverse. Le grandezze che un sensore non
+ * misura arrivano già a 0 in Indoor::Sample: lo copre test_indoor.
  */
 #ifdef _MSC_VER
 #define _CRT_SECURE_NO_WARNINGS
@@ -69,14 +69,6 @@ static EspFinto ESP;
 #define TUYA_DEVICE_SECRET "testsecret_0123456"
 
 #define INDOOR_H
-// Sensore selezionato come in Indoor.h: di default il BME680, con
-// -DINDOOR_SENSOR_BME280 IAQ e accuratezza a 0, con -DINDOOR_SENSOR_BMP280
-// anche l'umidità. La struct dello stub tiene tutti i campi, con valori non
-// nulli, in ogni caso: il confronto del payload prova che Tuya.h manda 0 e
-// non il campo per le grandezze che il sensore non misura.
-#if !defined(INDOOR_SENSOR_BME280) && !defined(INDOOR_SENSOR_BMP280)
-#define INDOOR_SENSOR_BME680
-#endif
 namespace Indoor
 {
   struct Sample
@@ -379,22 +371,12 @@ int main()
     ok(id == (TUYA_REQUEST_ACK ? 2 : 1), "PUBLISH: packet id non nullo e coerente con la sessione");
     const std::string payload((const char*)&publish.body[o + 2], publish.body.size() - o - 2);
 
-    // Le cinque property ci sono sempre: IAQ e accuratezza valgono 0 senza
-    // BME680, l'umidità vale 0 col BMP280. La scelta sta fuori dalla chiamata:
-    // snprintf può essere una macro, e una direttiva fra i suoi argomenti non
-    // è portabile.
-#if defined(INDOOR_SENSOR_BME680)
-    const unsigned hum = 45, iaq = 50, acc = 1;
-#elif defined(INDOOR_SENSOR_BME280)
-    const unsigned hum = 45, iaq = 0, acc = 0;
-#else
-    const unsigned hum = 0, iaq = 0, acc = 0;
-#endif
+    // Le cinque property ci sono sempre, coi valori di Sample.
     char expected[400];
     std::snprintf(expected, sizeof(expected),
-                  "{\"msgId\":\"1\",\"time\":%lu,\"data\":{\"temp_value\":{\"value\":225},\"hum_value\":{\"value\":%u},"
-                  "\"press_value\":{\"value\":1013},\"iaq_value\":{\"value\":%u},\"iaq_acc\":{\"value\":%u}}%s}",
-                  ts, hum, iaq, acc, TUYA_REQUEST_ACK ? ",\"sys\":{\"ack\":1}" : "");
+                  "{\"msgId\":\"1\",\"time\":%lu,\"data\":{\"temp_value\":{\"value\":225},\"hum_value\":{\"value\":45},"
+                  "\"press_value\":{\"value\":1013},\"iaq_value\":{\"value\":50},\"iaq_acc\":{\"value\":1}}%s}",
+                  ts, TUYA_REQUEST_ACK ? ",\"sys\":{\"ack\":1}" : "");
     ok(payload == expected, "PUBLISH: payload identico a quello che il cloud ha accettato");
 
 #if TUYA_REQUEST_ACK

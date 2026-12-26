@@ -42,7 +42,7 @@
  * Ciclo del dispositivo: un'interrogazione del sensore, i fetch dovuti e un
  * frame. Coincide con il periodo ULP perchè BSEC è l'unico orologio che non si
  * può anticipare nè ritardare oltre il 6,25% (guida Bosch AN011), quindi tutto
- * il resto si conta in cicli. Col BME280 (Indoor.h) il vincolo non c'è e il
+ * il resto si conta in cicli. Con gli altri sensori (Indoor.h) il vincolo non c'è e il
  * ciclo, interno, resta della stessa durata. Le cadenze configurabili sono
  * multipli di CYCLE_MIN, che deve essere un numero intero di minuti.
  */
@@ -55,7 +55,7 @@
 
 /** Tetto di sicurezza di un light sleep. Con il BME680 attivo il sonno dura
  *  fino alla scadenza esatta di BSEC, poco oltre un ciclo; il tetto serve solo
- *  alla notte senza sensore o col BME280, che dorme fino all'apertura della
+ *  alla notte senza sensore o con uno degli altri, che dorme fino all'apertura della
  *  fascia WiFi. */
 #define SLEEP_MAX_S (24UL * 60UL * 60UL)
 
@@ -128,7 +128,7 @@
 
 /** Fascia oraria locale in cui si accende la radio e si disegna il pannello.
  *  Fuori, cioè di notte, col BME680 resta solo il sensore, che si sveglia a ogni
- *  scadenza di BSEC, mentre col BME280 non ci sono risvegli. */
+ *  scadenza di BSEC, mentre con gli altri sensori non ci sono risvegli. */
 #ifndef WIFI_ACTIVE_HOUR_START
   #define WIFI_ACTIVE_HOUR_START 7
 #endif
@@ -257,8 +257,8 @@
 
 /** Età oltre la quale il campione del sensore non si mostra nè si pubblica:
  *  un campione perso è tollerato, al secondo il dato vale come assente. Un
- *  periodo e mezzo regge entrambi i sensori: col BME680 il poll cade a un
- *  periodo più il margine, col BME280 a un periodo esatto, e in nessuno dei due
+ *  periodo e mezzo regge ogni sensore: col BME680 il poll cade a un
+ *  periodo più il margine, con gli altri a un periodo esatto, e in nessuno dei due
  *  casi la seconda lettura persa cade sotto la soglia. */
 #define INDOOR_SAMPLE_MAX_AGE_MS (3UL * BSEC_PERIODO_ULP_S * 1000UL / 2UL)
 
